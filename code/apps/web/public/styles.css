@@ -1284,3 +1284,379 @@ tbody tr.is-selected {
     grid-template-columns: 1fr;
   }
 }
+
+/* === UX pass: auth screen, sidebar collapse, password toggle, single-page nav === */
+
+/* Sidebar top row with collapse button */
+.sidebar-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 0 4px;
+}
+
+.sidebar-top .brand-block {
+  margin-bottom: 0;
+  padding: 0;
+}
+
+.sidebar-toggle {
+  flex: 0 0 auto;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid #324658;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #d3dee7;
+  font-size: 16px;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover,
+.sidebar-toggle:focus-visible {
+  background: #1a2a38;
+  border-color: #4a6680;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+/* Sidebar nav: icons + labels, used when collapsed */
+.sidebar-nav a {
+  position: relative;
+}
+
+.nav-icon {
+  display: none;
+  width: 18px;
+  text-align: center;
+  font-size: 14px;
+  color: inherit;
+}
+
+.nav-label {
+  display: inline;
+}
+
+/* Collapsed sidebar */
+.app-shell.is-sidebar-collapsed {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.app-shell.is-sidebar-collapsed .shell-sidebar {
+  padding: 22px 8px 14px;
+}
+
+.app-shell.is-sidebar-collapsed .brand-block,
+.app-shell.is-sidebar-collapsed .sidebar-rail,
+.app-shell.is-sidebar-collapsed .nav-group,
+.app-shell.is-sidebar-collapsed .nav-label {
+  display: none;
+}
+
+.app-shell.is-sidebar-collapsed .sidebar-top {
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.app-shell.is-sidebar-collapsed .sidebar-toggle span {
+  display: inline-block;
+  transform: rotate(180deg);
+}
+
+.app-shell.is-sidebar-collapsed .sidebar-nav a {
+  justify-content: center;
+  padding: 10px 6px;
+}
+
+.app-shell.is-sidebar-collapsed .nav-icon {
+  display: inline-block;
+  width: auto;
+}
+
+/* Auth screen: hide chrome while not signed in */
+.app-shell.is-auth {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell.is-auth .shell-sidebar,
+.app-shell.is-auth .page-header,
+.app-shell.is-auth .utility-bar,
+.app-shell.is-auth #sessionSummary {
+  display: none !important;
+}
+
+.app-shell.is-auth .shell-main {
+  align-items: center;
+  justify-items: center;
+  padding: 48px 24px;
+  min-height: 100vh;
+}
+
+.app-shell.is-auth .shell-main > section.panel {
+  width: 100%;
+  max-width: 720px;
+}
+
+.app-shell.is-auth .panel.access-panel {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+}
+
+.app-shell.is-auth .panel.access-panel > .panel-head {
+  text-align: center;
+  justify-content: center;
+}
+
+.app-shell.is-auth .panel.access-panel > .panel-head > div {
+  text-align: center;
+}
+
+.app-shell.is-auth .auth-layout {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 460px;
+  justify-items: center;
+}
+
+.app-shell.is-auth .auth-card {
+  width: 100%;
+}
+
+.app-shell.is-auth .auth-card-wide {
+  max-width: 720px;
+}
+
+/* Single-page mode (after login): only the active section is visible */
+.shell-main > section.panel.is-page-hidden {
+  display: none !important;
+}
+
+/* Password field with eye toggle */
+.password-field {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.password-field input {
+  padding-right: 46px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 36px;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-strong);
+  box-shadow: none;
+}
+
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  box-shadow: none;
+}
+
+/* CSS-only "eye" icon */
+.password-eye {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 50% 60% 50% 60% / 70%;
+}
+
+.password-eye::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.password-toggle[aria-pressed="true"] .password-eye::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  right: -2px;
+  height: 1.5px;
+  background: currentColor;
+  transform: rotate(-22deg);
+}
+
+/* Primary button states: disabled / enabled */
+.primary-button {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.primary-button.is-disabled,
+.primary-button:disabled {
+  background: var(--field-bg);
+  color: var(--muted);
+  border-color: var(--border-strong);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.primary-button.is-disabled:hover,
+.primary-button:disabled:hover {
+  background: var(--field-bg);
+  color: var(--muted);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+/* "Зарегистрировать компанию" ghost button — colored on hover */
+.signup-ghost {
+  width: 100%;
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--muted-strong);
+  box-shadow: none;
+}
+
+.signup-ghost:hover,
+.signup-ghost:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(23, 72, 103, 0.18);
+}
+
+.auth-secondary-centered {
+  justify-content: center;
+  text-align: center;
+}
+
+.auth-secondary-centered .signup-ghost {
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+/* Field hints for validation */
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.field-hint[data-tone="error"] {
+  color: var(--danger);
+}
+
+input:user-invalid:not(:focus),
+input[aria-invalid="true"]:not(:focus),
+select[aria-invalid="true"]:not(:focus) {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* Company summary: left-aligned, calm look */
+.company-summary {
+  text-align: left;
+  align-items: flex-start;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-alt);
+  color: var(--text);
+}
+
+.company-summary strong,
+.company-summary span,
+.company-summary small {
+  text-align: left;
+  color: var(--text);
+}
+
+.company-summary span,
+.company-summary small {
+  color: var(--muted-strong);
+}
+
+.company-summary .field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Sidebar account block: 2 lines for FIO + company */
+.sidebar-account-label {
+  margin-bottom: 4px;
+  color: #7f92a3;
+}
+
+.sidebar-session-empty {
+  color: #97a8b8;
+}
+
+.sidebar-session-user {
+  display: grid;
+  gap: 4px;
+}
+
+.sidebar-session-user .session-fio {
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.sidebar-session-user .session-company {
+  color: #b6c3d2;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* Quick start dismiss box */
+.start-dismiss {
+  display: grid;
+  gap: 10px;
+  max-width: 320px;
+  padding: 12px 14px;
+  border: 1px solid #b7d7c1;
+  border-radius: var(--radius-md);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.start-dismiss p {
+  margin: 0;
+  color: var(--success);
+}
+
+.start-dismiss button {
+  justify-self: start;
+}
+

@@ -29,9 +29,26 @@ const sectionAccessRules = {
   team: ["users.read"],
   admin: ["admin_platform.read"],
   support: ["support.read"],
-  activity: ["audit.read", "support.read"],
-  "api-log": ["support.read"]
+  activity: ["audit.read", "support.read"]
 };
+
+const startQuickDismissKey = "liner31:start:dismissed";
+
+const signupTouchedFields = new Set();
+
+const russianTimezones = [
+  { value: "Europe/Kaliningrad", label: "Калининград (UTC+2)" },
+  { value: "Europe/Moscow", label: "Москва, Санкт-Петербург (UTC+3)" },
+  { value: "Europe/Samara", label: "Самара, Ижевск (UTC+4)" },
+  { value: "Asia/Yekaterinburg", label: "Екатеринбург, Пермь (UTC+5)" },
+  { value: "Asia/Omsk", label: "Омск (UTC+6)" },
+  { value: "Asia/Krasnoyarsk", label: "Красноярск, Новосибирск (UTC+7)" },
+  { value: "Asia/Irkutsk", label: "Иркутск (UTC+8)" },
+  { value: "Asia/Yakutsk", label: "Якутск, Чита (UTC+9)" },
+  { value: "Asia/Vladivostok", label: "Владивосток (UTC+10)" },
+  { value: "Asia/Magadan", label: "Магадан (UTC+11)" },
+  { value: "Asia/Kamchatka", label: "Камчатка (UTC+12)" }
+];
 
 const utilityAccessRules = {
   "#start": sectionAccessRules.start,
@@ -293,7 +310,16 @@ const ui = {
   supportAuditResults: document.querySelector("#supportAuditResults"),
   notificationsList: document.querySelector("#notificationsList"),
   auditLogList: document.querySelector("#auditLogList"),
-  apiLog: document.querySelector("#apiLog")
+  appShell: document.querySelector("#appShell"),
+  sidebarToggleButton: document.querySelector("#sidebarToggleButton"),
+  loginSubmitButton: document.querySelector("#loginSubmitButton"),
+  signupSubmitButton: document.querySelector("#signupSubmitButton"),
+  signupTimezone: document.querySelector("#signupTimezone"),
+  startDismissBox: document.querySelector("#startDismissBox"),
+  startDismissButton: document.querySelector("#startDismissButton"),
+  pageHeaderEyebrow: document.querySelector("#pageHeaderEyebrow"),
+  pageHeaderTitle: document.querySelector("#pageHeaderTitle"),
+  pageHeaderSubtitle: document.querySelector("#pageHeaderSubtitle")
 };
 
 const state = {
@@ -384,8 +410,8 @@ const sessionClient = createSessionClient({
     clearSession();
     renderAll();
   },
-  onApiLog(entry, payload, tone) {
-    appendApiLog(entry, payload, tone);
+  onApiLog() {
+    // Журнал API убран из пользовательского интерфейса — ошибки показываются баннером.
   }
 });
 
@@ -393,10 +419,245 @@ init();
 
 function init() {
   setDefaultDateInputs();
+  populateTimezoneSelect();
   bindStaticEvents();
+  bindAccessFormEvents();
   setupNavigation();
   renderAll();
   refreshWorkspace({ preserveSelection: true, silent: true });
+}
+
+function populateTimezoneSelect() {
+  if (!ui.signupTimezone) return;
+  ui.signupTimezone.innerHTML = russianTimezones
+    .map(({ value, label }) => `<option value="${escapeAttribute(value)}">${escapeHtml(label)}</option>`)
+    .join("");
+  ui.signupTimezone.value = "Europe/Moscow";
+}
+
+function bindAccessFormEvents() {
+  // Live-enable login button only when both fields contain content.
+  if (ui.loginForm && ui.loginSubmitButton) {
+    const loginInputs = ui.loginForm.querySelectorAll("#loginEmail, #loginPassword");
+    const updateLoginButton = () => {
+      const email = ui.loginForm.querySelector("#loginEmail")?.value.trim() ?? "";
+      const password = ui.loginForm.querySelector("#loginPassword")?.value ?? "";
+      const ready = email.length > 0 && password.length > 0;
+      ui.loginSubmitButton.disabled = !ready;
+      ui.loginSubmitButton.classList.toggle("is-disabled", !ready);
+    };
+    loginInputs.forEach((input) => input.addEventListener("input", updateLoginButton));
+    updateLoginButton();
+  }
+
+  // Live-enable signup button only when required fields and identifiers look valid.
+  if (ui.signupForm && ui.signupSubmitButton) {
+    const updateSignupButton = () => {
+      const validation = validateSignupForm({ silent: true });
+      ui.signupSubmitButton.disabled = !validation.ok;
+      ui.signupSubmitButton.classList.toggle("is-disabled", !validation.ok);
+      renderSignupHints(validation);
+    };
+    // Track which fields the user has "touched" so hints stay quiet until interaction.
+    ui.signupForm.querySelectorAll("input, select, textarea").forEach((control) => {
+      const targetId = control.id;
+      if (!targetId) return;
+      control.addEventListener("blur", () => {
+        signupTouchedFields.add(targetId);
+        updateSignupButton();
+      });
+    });
+    ui.signupForm.addEventListener("input", updateSignupButton);
+    ui.signupForm.addEventListener("change", updateSignupButton);
+    updateSignupButton();
+  }
+
+  // Password "eye" toggle.
+  document.querySelectorAll("[data-password-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const targetId = button.getAttribute("data-password-toggle");
+      const input = targetId ? document.getElementById(targetId) : null;
+      if (!input) return;
+      const isHidden = input.type === "password";
+      input.type = isHidden ? "text" : "password";
+      button.setAttribute("aria-pressed", String(isHidden));
+      const label = isHidden ? "Скрыть пароль" : "Показать пароль";
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+    });
+  });
+
+  if (ui.sidebarToggleButton) {
+    ui.sidebarToggleButton.addEventListener("click", toggleSidebar);
+    restoreSidebarState();
+  }
+
+  if (ui.startDismissButton) {
+    ui.startDismissButton.addEventListener("click", () => {
+      try {
+        window.localStorage.setItem(startQuickDismissKey, "1");
+      } catch {
+        // localStorage may be unavailable; the dismissal is best-effort.
+      }
+      ui.startDismissBox.hidden = true;
+      syncNavigationVisibility();
+      // If user dismissed while on #start, send them to the next section.
+      if ((window.location.hash || "").slice(1) === "start") {
+        window.location.hash = defaultSectionHash();
+      }
+    });
+  }
+}
+
+function toggleSidebar() {
+  if (!ui.appShell) return;
+  const collapsed = ui.appShell.classList.toggle("is-sidebar-collapsed");
+  ui.sidebarToggleButton?.setAttribute("aria-expanded", String(!collapsed));
+  ui.sidebarToggleButton?.setAttribute("aria-label", collapsed ? "Развернуть меню" : "Свернуть меню");
+  ui.sidebarToggleButton?.setAttribute("title", collapsed ? "Развернуть меню" : "Свернуть меню");
+  try {
+    window.localStorage.setItem("liner31:sidebar:collapsed", collapsed ? "1" : "0");
+  } catch {
+    // localStorage may be unavailable; collapse state remains in-memory.
+  }
+}
+
+function restoreSidebarState() {
+  let stored = null;
+  try {
+    stored = window.localStorage.getItem("liner31:sidebar:collapsed");
+  } catch {
+    stored = null;
+  }
+  if (stored === "1" && ui.appShell) {
+    ui.appShell.classList.add("is-sidebar-collapsed");
+    ui.sidebarToggleButton?.setAttribute("aria-expanded", "false");
+  }
+}
+
+function onlyDigits(value) {
+  return String(value || "").replace(/\D+/g, "");
+}
+
+function validateInn(value) {
+  const digits = onlyDigits(value);
+  if (!digits) return { ok: false, message: "Укажите ИНН." };
+  if (digits.length !== 10 && digits.length !== 12) {
+    return { ok: false, message: "ИНН должен содержать 10 цифр (юрлицо) или 12 (ИП)." };
+  }
+  const checkDigit = (sequence, weights) => {
+    let sum = 0;
+    for (let index = 0; index < weights.length; index += 1) sum += weights[index] * Number(sequence[index]);
+    return (sum % 11) % 10;
+  };
+  if (digits.length === 10) {
+    const control = checkDigit(digits, [2, 4, 10, 3, 5, 9, 4, 6, 8, 0]);
+    if (control !== Number(digits[9])) return { ok: false, message: "ИНН не проходит проверку контрольной цифры. Проверьте цифры." };
+    return { ok: true };
+  }
+  const control1 = checkDigit(digits, [7, 2, 4, 10, 3, 5, 9, 4, 6, 8, 0]);
+  const control2 = checkDigit(digits, [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8, 0]);
+  if (control1 !== Number(digits[10]) || control2 !== Number(digits[11])) {
+    return { ok: false, message: "ИНН не проходит проверку контрольных цифр. Проверьте цифры." };
+  }
+  return { ok: true };
+}
+
+function validateKpp(value, { required }) {
+  const digits = onlyDigits(value);
+  if (!digits) {
+    return required ? { ok: false, message: "Для юрлица укажите КПП." } : { ok: true };
+  }
+  if (digits.length !== 9) return { ok: false, message: "КПП состоит из 9 цифр." };
+  return { ok: true };
+}
+
+function validateOgrn(value, { innLength }) {
+  const digits = onlyDigits(value);
+  if (!digits) return { ok: false, message: "Укажите ОГРН или ОГРНИП." };
+  const expectedLength = innLength === 12 ? 15 : 13;
+  if (digits.length !== 13 && digits.length !== 15) {
+    return { ok: false, message: "ОГРН содержит 13 цифр (юрлицо) или 15 (ИП)." };
+  }
+  if (innLength && digits.length !== expectedLength) {
+    return { ok: false, message: `По ИНН (${innLength} цифр) ОГРН должен содержать ${expectedLength} цифр.` };
+  }
+  const base = digits.slice(0, -1);
+  const remainder = BigInt(base) % BigInt(digits.length === 13 ? 11 : 13);
+  const control = Number(remainder % 10n);
+  if (control !== Number(digits[digits.length - 1])) {
+    return { ok: false, message: "ОГРН не проходит проверку контрольной цифры. Проверьте цифры." };
+  }
+  return { ok: true };
+}
+
+function validateSignupForm({ silent = false } = {}) {
+  const fieldErrors = {};
+  const allMessages = [];
+
+  const orgName = ui.signupOrganizationName?.value.trim() ?? "";
+  if (!orgName) {
+    fieldErrors.signupOrganizationName = "Укажите полное название компании.";
+  }
+
+  const innValue = ui.signupInn?.value ?? "";
+  const innCheck = validateInn(innValue);
+  if (!innCheck.ok) fieldErrors.signupInn = innCheck.message;
+  const innDigits = onlyDigits(innValue);
+
+  const kppCheck = validateKpp(ui.signupKpp?.value ?? "", { required: innDigits.length === 10 });
+  if (!kppCheck.ok) fieldErrors.signupKpp = kppCheck.message;
+
+  const ogrnCheck = validateOgrn(ui.signupOgrn?.value ?? "", { innLength: innDigits.length || 0 });
+  if (!ogrnCheck.ok) fieldErrors.signupOgrn = ogrnCheck.message;
+
+  const legalAddress = ui.signupLegalAddress?.value.trim() ?? "";
+  if (!legalAddress) fieldErrors.signupLegalAddress = "Укажите юридический адрес.";
+
+  const ownerPosition = ui.signupOwnerPosition?.value.trim() ?? "";
+  if (!ownerPosition) fieldErrors.signupOwnerPosition = "Укажите должность руководителя.";
+
+  const adminEmail = document.querySelector("#signupAdminEmail")?.value.trim() ?? "";
+  if (!adminEmail) fieldErrors.signupAdminEmail = "Укажите почту руководителя.";
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) fieldErrors.signupAdminEmail = "Почта введена не по формату name@company.ru.";
+
+  const adminFullName = document.querySelector("#signupAdminFullName")?.value.trim() ?? "";
+  if (!adminFullName) fieldErrors.signupAdminFullName = "Укажите ФИО руководителя.";
+
+  const adminPassword = document.querySelector("#signupAdminPassword")?.value ?? "";
+  if (!adminPassword) fieldErrors.signupAdminPassword = "Придумайте пароль.";
+  else if (adminPassword.length < 8) fieldErrors.signupAdminPassword = "Пароль — минимум 8 символов.";
+
+  Object.values(fieldErrors).forEach((message) => message && allMessages.push(message));
+  const ok = Object.keys(fieldErrors).length === 0;
+  if (!ok && !silent) {
+    setBanner("error", `Проверьте поля: ${allMessages[0]}`);
+  }
+  return { ok, fieldErrors };
+}
+
+function renderSignupHints(validation) {
+  const showAll = Boolean(validation?.showAllErrors);
+  document.querySelectorAll("#signupForm .field-hint[data-hint]").forEach((hint) => {
+    const targetId = hint.getAttribute("data-hint");
+    const errorMessage = targetId ? validation.fieldErrors?.[targetId] : "";
+    const visible = errorMessage && (showAll || signupTouchedFields.has(targetId));
+    if (visible) {
+      hint.textContent = errorMessage;
+      hint.setAttribute("data-tone", "error");
+    } else {
+      hint.textContent = "";
+      hint.removeAttribute("data-tone");
+    }
+    const target = targetId ? document.getElementById(targetId) : null;
+    if (target) {
+      if (visible) {
+        target.setAttribute("aria-invalid", "true");
+      } else {
+        target.removeAttribute("aria-invalid");
+      }
+    }
+  });
 }
 
 function bindStaticEvents() {
@@ -407,6 +668,14 @@ function bindStaticEvents() {
 
   ui.signupForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    const validation = validateSignupForm({ silent: false });
+    // Submit attempt forces all errors visible regardless of touch state.
+    renderSignupHints({ ...validation, showAllErrors: true });
+    if (!validation.ok) {
+      const firstInvalidId = Object.keys(validation.fieldErrors)[0];
+      if (firstInvalidId) document.getElementById(firstInvalidId)?.focus();
+      return;
+    }
     runTask("Создание организации", signup);
   });
 
@@ -1200,11 +1469,16 @@ function renderSelectedCompanySummary() {
     ui.selectedCompanySummary.innerHTML = "";
     return;
   }
+  const idRows = [
+    item.inn ? `ИНН ${escapeHtml(item.inn)}` : "",
+    item.kpp ? `КПП ${escapeHtml(item.kpp)}` : "",
+    item.ogrn ? `ОГРН ${escapeHtml(item.ogrn)}` : ""
+  ].filter(Boolean);
   ui.selectedCompanySummary.innerHTML = `
     <strong>${escapeHtml(item.name)}</strong>
     <span>${escapeHtml(item.legalName || item.name)}</span>
-    <span>${escapeHtml([item.inn ? `ИНН ${item.inn}` : "", item.kpp ? `КПП ${item.kpp}` : ""].filter(Boolean).join(" · "))}</span>
-    <small>${escapeHtml(item.legalAddress || "Юридический адрес не указан")}</small>
+    ${idRows.length ? `<div class="field-row">${idRows.map((row) => `<span>${row}</span>`).join("")}</div>` : ""}
+    ${item.legalAddress ? `<small>${escapeHtml(item.legalAddress)}</small>` : ""}
   `;
 }
 
@@ -3398,9 +3672,16 @@ function renderAll() {
 }
 
 function renderSession() {
-  ui.sidebarSession.textContent = state.me
-    ? `${state.me.fullName}\n${state.organization?.name ?? "Организация"}`
-    : "Войдите в рабочее пространство.";
+  if (state.me) {
+    ui.sidebarSession.innerHTML = `
+      <span class="sidebar-session-user">
+        <span class="session-fio">${escapeHtml(state.me.fullName)}</span>
+        <span class="session-company">${escapeHtml(state.organization?.name ?? "Организация")}</span>
+      </span>
+    `;
+  } else {
+    ui.sidebarSession.innerHTML = '<span class="sidebar-session-empty">Войдите в рабочее пространство.</span>';
+  }
 
   if (!state.me) {
     ui.sessionSummary.hidden = true;
@@ -3447,14 +3728,17 @@ function renderStart() {
 
   const workspace = state.start.workspace;
   const finance = state.start.finance;
+  const totalSteps = 4;
   const completed = Object.values(workspace.completedSteps || {}).filter(Boolean).length;
+  if (ui.startDismissBox) {
+    ui.startDismissBox.hidden = completed < totalSteps || isStartDismissed();
+  }
   ui.startSummary.innerHTML = [
-    renderMetricCard("План", displayLabel(workspace.planCode), `${displayLabel(workspace.status)}, до ${formatDateTime(workspace.trialEndsAt) || "—"}`),
-    renderMetricCard("Шаги", `${completed}/4`, "Регистрация, справочники, заявка, документ"),
-    renderMetricCard("Заявки", `${workspace.usage.orders}/${workspace.limits.orders}`, "Лимит текущего плана"),
-    renderMetricCard("Техника", `${workspace.usage.vehicles}/${workspace.limits.vehicles}`, "Грузовики в организации"),
-    renderMetricCard("Документы", `${workspace.usage.documents}/${workspace.limits.documents}`, "Документы в один шаг"),
-    renderMetricCard("Адреса", `${workspace.usage.savedAddresses}/${workspace.limits.savedAddresses}`, "Сохраненные точки")
+    renderMetricCard("Прогресс", `${completed}/${totalSteps}`, completed === totalSteps ? "Все шаги пройдены" : "Регистрация, справочники, заявка, документ"),
+    renderMetricCard("Заявки", `${workspace.usage.orders}`, "Создано в этой организации"),
+    renderMetricCard("Техника", `${workspace.usage.vehicles}`, "Грузовики в автопарке"),
+    renderMetricCard("Документы", `${workspace.usage.documents}`, "Документы, созданные за один шаг"),
+    renderMetricCard("Адреса", `${workspace.usage.savedAddresses}`, "Сохранённые точки погрузки/выгрузки")
   ].join("");
 
   ui.startSteps.innerHTML = [
@@ -6176,11 +6460,7 @@ function renderSupport() {
 }
 
 function renderApiLog() {
-  ui.apiLog.textContent = state.apiLog
-    .map((entry) => {
-      return `${entry.time} [${displayLabel(entry.tone)}] ${formatEventAction(entry.action)}\n${JSON.stringify(sanitizeApiPayload(entry.payload), null, 2)}`;
-    })
-    .join("\n\n");
+  // API journal removed from the user interface; entries remain in state.apiLog for diagnostics only.
 }
 
 function appendApiLog(action, payload, tone = "success") {
@@ -6927,7 +7207,16 @@ function canAccessSection(sectionId) {
 
 function isSectionVisible(sectionId) {
   if (sectionId === "access") return !state.sessionActive || !state.me;
+  if (sectionId === "start" && isStartDismissed()) return false;
   return canAccessSection(sectionId);
+}
+
+function isStartDismissed() {
+  try {
+    return window.localStorage.getItem(startQuickDismissKey) === "1";
+  } catch {
+    return false;
+  }
 }
 
 function defaultSectionHash() {
@@ -6944,6 +7233,11 @@ function navigateToWorkspace() {
 }
 
 function syncNavigationVisibility() {
+  const isLoggedIn = Boolean(state.sessionActive && state.me);
+  if (ui.appShell) {
+    ui.appShell.classList.toggle("is-auth", !isLoggedIn);
+  }
+
   const links = Array.from(document.querySelectorAll(".sidebar-nav a[href^='#']"));
   links.forEach((link) => {
     const sectionId = link.getAttribute("href")?.slice(1) ?? "";
@@ -6961,10 +7255,53 @@ function syncNavigationVisibility() {
   });
 
   syncNavGroups();
+  applyPageMode();
+
   const currentSectionId = (window.location.hash || "#access").slice(1);
   if (!isSectionVisible(currentSectionId)) {
     window.location.hash = defaultSectionHash();
   }
+}
+
+function applyPageMode() {
+  const isLoggedIn = Boolean(state.sessionActive && state.me);
+  const hash = window.location.hash || "#access";
+  const activeSectionId = hash.slice(1) || "access";
+  const sections = Array.from(document.querySelectorAll(".shell-main > section.panel[id]"));
+  sections.forEach((section) => {
+    if (!isLoggedIn) {
+      // While unauthenticated only the access panel is shown.
+      section.classList.toggle("is-page-hidden", section.id !== "access");
+      return;
+    }
+    if (section.id === "access") {
+      section.classList.add("is-page-hidden");
+      return;
+    }
+    section.classList.toggle("is-page-hidden", section.id !== activeSectionId);
+  });
+  updatePageHeader(activeSectionId, isLoggedIn);
+}
+
+function updatePageHeader(sectionId, isLoggedIn) {
+  if (!ui.pageHeaderTitle) return;
+  const activeLink = document.querySelector(`.sidebar-nav a[href='#${sectionId}']`);
+  const activeSection = document.getElementById(sectionId);
+  const eyebrow = activeSection?.querySelector(".panel-head .eyebrow")?.textContent?.trim();
+  const title = activeSection?.querySelector(".panel-head h2")?.textContent?.trim()
+    ?? activeLink?.getAttribute("data-label")
+    ?? "Рабочее пространство";
+  const subtitle = activeSection?.querySelector(".panel-head .panel-copy")?.textContent?.trim();
+  if (!isLoggedIn) {
+    ui.pageHeaderEyebrow.textContent = "Рабочее пространство";
+    ui.pageHeaderTitle.textContent = "Операционный центр перевозчика";
+    ui.pageHeaderSubtitle.textContent = "Заявки, транспорт, мониторинг, ремонт, документы, деньги и обмен с внешними системами собраны в одном спокойном рабочем интерфейсе.";
+    return;
+  }
+  ui.pageHeaderEyebrow.textContent = eyebrow ?? "Рабочее пространство";
+  ui.pageHeaderTitle.textContent = title;
+  ui.pageHeaderSubtitle.textContent = subtitle ?? "";
+  ui.pageHeaderSubtitle.hidden = !subtitle;
 }
 
 function syncNavGroups() {
@@ -6988,9 +7325,18 @@ function setupNavigation() {
   const activate = () => {
     const hash = window.location.hash || "#access";
     links.forEach((link) => link.classList.toggle("active", link.getAttribute("href") === hash));
+    applyPageMode();
+    window.scrollTo({ top: 0, behavior: "auto" });
   };
   activate();
   window.addEventListener("hashchange", activate);
+
+  // Forward clicks on quick-link or in-page anchors to the same page-mode pipeline.
+  document.querySelectorAll(".utility-bar a[href^='#']").forEach((link) => {
+    link.addEventListener("click", () => {
+      window.setTimeout(activate, 0);
+    });
+  });
 }
 
 function downloadBase64File(filename, contentType, base64) {

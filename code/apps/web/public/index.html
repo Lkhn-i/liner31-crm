@@ -7,49 +7,53 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body class="app-shell">
-    <aside class="shell-sidebar">
-      <div class="brand-block">
-        <strong>Лайнер CRM</strong>
-        <span>Логистика, рейсы и автопарк</span>
+  <body class="app-shell is-auth" id="appShell">
+    <aside class="shell-sidebar" id="appSidebar">
+      <div class="sidebar-top">
+        <div class="brand-block">
+          <strong>Лайнер CRM</strong>
+          <span>Логистика, рейсы и автопарк</span>
+        </div>
+        <button id="sidebarToggleButton" type="button" class="sidebar-toggle" aria-label="Свернуть меню" aria-expanded="true" title="Свернуть меню">
+          <span aria-hidden="true">⟨</span>
+        </button>
       </div>
       <nav class="sidebar-nav" aria-label="Разделы кабинета">
         <span class="nav-group">Старт</span>
-        <a class="active" href="#access">Доступ</a>
-        <a href="#start">Быстрый старт</a>
-        <a href="#overview">Сводка</a>
+        <a class="active" href="#access" data-label="Доступ"><span class="nav-icon" aria-hidden="true">⎆</span><span class="nav-label">Доступ</span></a>
+        <a href="#start" data-label="Быстрый старт" data-section="start"><span class="nav-icon" aria-hidden="true">✦</span><span class="nav-label">Быстрый старт</span></a>
+        <a href="#overview" data-label="Сводка"><span class="nav-icon" aria-hidden="true">◧</span><span class="nav-label">Сводка</span></a>
         <span class="nav-group">Операции</span>
-        <a href="#monitoring">Мониторинг</a>
-        <a href="#directories">Справочники</a>
-        <a href="#planning">Планирование</a>
-          <a href="#fms">Эксплуатация</a>
-        <a href="#orders">Заявки</a>
-        <a href="#loads">Загрузки</a>
+        <a href="#monitoring" data-label="Мониторинг"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Мониторинг</span></a>
+        <a href="#directories" data-label="Справочники"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Справочники</span></a>
+        <a href="#planning" data-label="Планирование"><span class="nav-icon" aria-hidden="true">◐</span><span class="nav-label">Планирование</span></a>
+        <a href="#fms" data-label="Эксплуатация"><span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-label">Эксплуатация</span></a>
+        <a href="#orders" data-label="Заявки"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">Заявки</span></a>
+        <a href="#loads" data-label="Загрузки"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Загрузки</span></a>
         <span class="nav-group">Контроль</span>
-        <a href="#reports">Отчеты</a>
-        <a href="#integrations">Интеграции</a>
-        <a href="#communications">Чаты и уведомления</a>
+        <a href="#reports" data-label="Отчеты"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Отчеты</span></a>
+        <a href="#integrations" data-label="Интеграции"><span class="nav-icon" aria-hidden="true">⇋</span><span class="nav-label">Интеграции</span></a>
+        <a href="#communications" data-label="Чаты и уведомления"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Чаты и уведомления</span></a>
         <span class="nav-group">Администрирование</span>
-        <a href="#team">Сотрудники</a>
-        <a href="#admin">Настройки платформы</a>
-        <a href="#support">Поддержка</a>
-        <a href="#activity">Активность</a>
-        <a href="#api-log">Журнал действий</a>
+        <a href="#team" data-label="Сотрудники"><span class="nav-icon" aria-hidden="true">◍</span><span class="nav-label">Сотрудники</span></a>
+        <a href="#admin" data-label="Настройки платформы"><span class="nav-icon" aria-hidden="true">◆</span><span class="nav-label">Настройки платформы</span></a>
+        <a href="#support" data-label="Поддержка"><span class="nav-icon" aria-hidden="true">?</span><span class="nav-label">Поддержка</span></a>
+        <a href="#activity" data-label="Активность"><span class="nav-icon" aria-hidden="true">◔</span><span class="nav-label">Активность</span></a>
       </nav>
       <div class="sidebar-rail">
-        <p class="eyebrow">Сессия</p>
+        <p class="eyebrow sidebar-account-label">Аккаунт</p>
         <div id="sidebarSession" class="sidebar-session">
-          Войдите в рабочее пространство.
+          <span class="sidebar-session-empty">Войдите в рабочее пространство.</span>
         </div>
       </div>
     </aside>
 
     <main class="shell-main">
-      <header class="page-header">
+      <header class="page-header" id="pageHeader">
         <div class="page-heading">
-          <p class="eyebrow">Рабочее пространство</p>
-          <h1>Операционный центр перевозчика</h1>
-          <p>Заявки, транспорт, мониторинг, ремонт, документы, деньги и обмен с внешними системами собраны в одном спокойном рабочем интерфейсе.</p>
+          <p class="eyebrow" id="pageHeaderEyebrow">Рабочее пространство</p>
+          <h1 id="pageHeaderTitle">Операционный центр перевозчика</h1>
+          <p id="pageHeaderSubtitle">Заявки, транспорт, мониторинг, ремонт, документы, деньги и обмен с внешними системами собраны в одном спокойном рабочем интерфейсе.</p>
         </div>
         <div class="header-actions">
           <button id="refreshWorkspaceButton" type="button">Обновить</button>
@@ -57,7 +61,7 @@
         </div>
       </header>
 
-      <div class="utility-bar" aria-label="Операционные быстрые ссылки">
+      <div class="utility-bar" id="utilityBar" aria-label="Операционные быстрые ссылки">
         <a href="#start">Новый рейс</a>
         <a href="#monitoring">Транспорт на карте</a>
         <a href="#communications">Диалоги</a>
@@ -81,20 +85,24 @@
               <h3>Вход</h3>
               <p>Для руководителя и сотрудников, которым уже выдали логин и пароль.</p>
             </div>
-            <form id="loginForm" class="stack">
+            <form id="loginForm" class="stack" novalidate>
               <label>
                 Логин или почта
-                <input id="loginEmail" type="email" autocomplete="username" placeholder="name@company.ru">
+                <input id="loginEmail" type="email" autocomplete="username" placeholder="name@company.ru" required>
               </label>
               <label>
                 Пароль
-                <input id="loginPassword" type="password" autocomplete="current-password">
+                <span class="password-field">
+                  <input id="loginPassword" type="password" autocomplete="current-password" required>
+                  <button type="button" class="password-toggle" data-password-toggle="loginPassword" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">
+                    <span class="password-eye" aria-hidden="true"></span>
+                  </button>
+                </span>
               </label>
-              <button type="submit">Войти</button>
+              <button id="loginSubmitButton" type="submit" class="primary-button is-disabled" disabled>Войти</button>
             </form>
-            <div class="auth-secondary">
-              <span>Первый вход руководителя?</span>
-              <button id="showSignupButton" type="button" class="ghost-button">Зарегистрировать компанию</button>
+            <div class="auth-secondary auth-secondary-centered">
+              <button id="showSignupButton" type="button" class="ghost-button signup-ghost">Зарегистрировать компанию</button>
             </div>
           </article>
 
@@ -104,40 +112,43 @@
                 <h3>Регистрация компании</h3>
                 <p>Найдите компанию по названию или ИНН, проверьте реквизиты и создайте профиль руководителя.</p>
               </div>
-              <button id="showLoginButton" type="button" class="ghost-button">К входу</button>
+              <button id="showLoginButton" type="button" class="ghost-button" title="Вернуться ко входу">← К входу</button>
             </div>
-            <form id="signupForm" class="stack">
+            <form id="signupForm" class="stack" novalidate>
               <div class="form-section">
                 <strong>Компания</strong>
                 <span>Начните вводить название или ИНН, затем выберите правильное юридическое лицо из подсказок.</span>
               </div>
               <label>
                 Название или ИНН
-                <input id="signupCompanyQuery" autocomplete="organization" placeholder="Например, Лайнер или 7700000000">
+                <input id="signupCompanyQuery" autocomplete="organization" placeholder="Например, ЛАЙНЕР 31 или 3123456789">
               </label>
               <div id="companySuggestions" class="suggestion-list" aria-live="polite"></div>
               <div id="selectedCompanySummary" class="company-summary" hidden></div>
               <label>
                 Полное название компании
-                <input id="signupOrganizationName" autocomplete="organization" placeholder="ООО &quot;Лайнер 31&quot;">
+                <input id="signupOrganizationName" autocomplete="organization" placeholder="ООО &quot;Лайнер 31&quot;" required>
               </label>
               <div class="two-column-grid">
                 <label>
                   ИНН
-                  <input id="signupInn" inputmode="numeric" placeholder="10 или 12 цифр">
+                  <input id="signupInn" inputmode="numeric" pattern="\d{10}|\d{12}" maxlength="12" placeholder="10 или 12 цифр" required>
+                  <span class="field-hint" data-hint="signupInn"></span>
                 </label>
                 <label>
                   КПП
-                  <input id="signupKpp" inputmode="numeric" placeholder="9 цифр">
+                  <input id="signupKpp" inputmode="numeric" pattern="\d{9}" maxlength="9" placeholder="9 цифр (если есть)">
+                  <span class="field-hint" data-hint="signupKpp"></span>
                 </label>
               </div>
               <label>
-                ОГРН
-                <input id="signupOgrn" inputmode="numeric" placeholder="13 или 15 цифр">
+                ОГРН / ОГРНИП
+                <input id="signupOgrn" inputmode="numeric" pattern="\d{13}|\d{15}" maxlength="15" placeholder="13 цифр (или 15 для ИП)" required>
+                <span class="field-hint" data-hint="signupOgrn"></span>
               </label>
               <label>
                 Юридический адрес
-                <input id="signupLegalAddress" autocomplete="street-address" placeholder="Адрес из карточки компании">
+                <input id="signupLegalAddress" autocomplete="street-address" placeholder="Адрес из карточки компании" required>
               </label>
               <div class="form-section">
                 <strong>Руководитель</strong>
@@ -145,25 +156,32 @@
               </div>
               <label>
                 Должность
-                <input id="signupOwnerPosition" autocomplete="organization-title" value="Генеральный директор">
+                <input id="signupOwnerPosition" autocomplete="organization-title" value="Генеральный директор" required>
               </label>
               <label>
                 Почта руководителя
-                <input id="signupAdminEmail" type="email" autocomplete="email" placeholder="director@company.ru">
+                <input id="signupAdminEmail" type="email" autocomplete="email" placeholder="director@company.ru" required>
               </label>
               <label>
                 ФИО руководителя
-                <input id="signupAdminFullName" autocomplete="name" placeholder="Иванов Иван Иванович">
+                <input id="signupAdminFullName" autocomplete="name" placeholder="Иванов Иван Иванович" required>
               </label>
               <label>
                 Пароль
-                <input id="signupAdminPassword" type="password" autocomplete="new-password">
+                <span class="password-field">
+                  <input id="signupAdminPassword" type="password" autocomplete="new-password" minlength="8" required>
+                  <button type="button" class="password-toggle" data-password-toggle="signupAdminPassword" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">
+                    <span class="password-eye" aria-hidden="true"></span>
+                  </button>
+                </span>
+                <span class="field-hint">Минимум 8 символов, желательно с цифрами и спецсимволами.</span>
               </label>
               <label>
                 Часовой пояс
-                <input id="signupTimezone" value="Europe/Moscow">
+                <select id="signupTimezone"></select>
+                <span class="field-hint">Все даты и уведомления показываются в выбранном поясе.</span>
               </label>
-              <button type="submit">Зарегистрироваться</button>
+              <button id="signupSubmitButton" type="submit" class="primary-button is-disabled" disabled>Зарегистрировать компанию</button>
             </form>
           </article>
         </div>
@@ -178,6 +196,10 @@
             <p class="eyebrow">Быстрый старт</p>
             <h2>Быстрый старт и первая заявка</h2>
             <p class="panel-copy">Короткий маршрут для первого рабочего дня: техника, водитель, клиент, рейс, документ и обратная загрузка.</p>
+          </div>
+          <div id="startDismissBox" class="start-dismiss" hidden>
+            <p>Все базовые шаги пройдены. Можно убрать блок «Быстрый старт» из меню и из этого раздела.</p>
+            <button id="startDismissButton" type="button" class="primary-button">Скрыть быстрый старт</button>
           </div>
         </div>
         <div id="startSummary" class="metric-grid"></div>
@@ -2026,16 +2048,6 @@
         </div>
       </section>
 
-      <section id="api-log" class="panel api-panel">
-        <div class="panel-head">
-          <div>
-            <p class="eyebrow">Помощь</p>
-            <h2>Журнал действий</h2>
-            <p class="panel-copy">Вспомогательный журнал для разбора ошибок и обращений в поддержку.</p>
-          </div>
-        </div>
-        <pre id="apiLog" class="status-log"></pre>
-      </section>
     </main>
 
     <script src="/app.js" type="module"></script>
