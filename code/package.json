@@ -1,0 +1,52 @@
+{
+  "name": "liner31-crm-platform",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Runnable monorepo for the Liner31 CRM logistics platform.",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "node tools/dev.ts",
+    "dev:api": "npm --workspace @liner31/crm-api run dev",
+    "dev:web": "npm --workspace @liner31/crm-web run dev",
+    "dev:mobile": "npm --workspace @liner31/crm-mobile run dev",
+    "dev:worker": "npm --workspace @liner31/crm-worker run dev",
+    "dev:desktop": "npm --workspace @liner31/crm-desktop run dev",
+    "lint": "node tools/lint.ts",
+    "test": "node --test apps/api/test/*.test.ts apps/worker/test/*.test.ts apps/desktop/test/*.test.mjs packages/shared/test/*.test.ts",
+    "test:lan": "node tools/lan-scenario-check.ts",
+    "lan:scenario": "node tools/lan-scenario-check.ts",
+    "db:verify": "node tools/verify-db-assets.ts",
+    "db:seed:check": "node tools/verify-db-assets.ts",
+    "migrate": "node tools/apply-sql-assets.ts migrations",
+    "seed": "node tools/apply-sql-assets.ts seeds",
+    "migrate:list": "node tools/list-migrations.ts",
+    "health:local": "node tools/health-check.ts",
+    "office:up": "docker compose up -d",
+    "office:down": "docker compose down",
+    "office:backup": "node tools/office-backup.ts",
+    "office:restore": "node tools/office-restore.ts",
+    "server:config": "docker compose --env-file infra/local-server/.env.example -f infra/local-server/docker-compose.yml config",
+    "server:config:local": "docker compose --env-file infra/local-server/.env -f infra/local-server/docker-compose.yml config",
+    "server:up": "docker compose --env-file infra/local-server/.env -f infra/local-server/docker-compose.yml up -d",
+    "server:down": "docker compose --env-file infra/local-server/.env -f infra/local-server/docker-compose.yml down",
+    "server:logs": "docker compose --env-file infra/local-server/.env -f infra/local-server/docker-compose.yml logs -f",
+    "server:migrate": "node tools/apply-sql-assets.ts migrations --compose infra/local-server/docker-compose.yml --env-file infra/local-server/.env",
+    "server:seed": "node tools/apply-sql-assets.ts seeds --compose infra/local-server/docker-compose.yml --env-file infra/local-server/.env",
+    "server:backup": "CARGORUN_SERVER_KIT=true node tools/office-backup.ts",
+    "server:restore": "CARGORUN_SERVER_KIT=true node tools/office-restore.ts",
+    "desktop:icons": "npm --workspace @liner31/crm-desktop run icons",
+    "desktop:pack": "npm --workspace @liner31/crm-desktop run pack",
+    "desktop:dist": "npm --workspace @liner31/crm-desktop run dist",
+    "desktop:dist:win": "npm --workspace @liner31/crm-desktop run dist:win",
+    "desktop:dist:mac": "npm --workspace @liner31/crm-desktop run dist:mac",
+    "desktop:dist:all": "npm --workspace @liner31/crm-desktop run dist:all"
+  },
+  "engines": {
+    "node": ">=25.0.0",
+    "npm": ">=11.0.0"
+  }
+}

@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Liner31 CRM Mobile Product Line</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <span class="eyebrow">Liner31 CRM</span>
+          <h1>Mobile Product Line</h1>
+        </div>
+        <div class="topbar-meta">
+          <div id="networkStatus" class="status-pill status-info">online</div>
+          <div id="sessionStatus" class="status-pill">Нет сессии</div>
+        </div>
+      </header>
+
+      <section class="panel stack compact-gap">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Роль</span>
+            <h2 id="modeTitle">Водитель</h2>
+          </div>
+          <div id="queueBadge" class="status-pill status-neutral hidden">Очередь 0</div>
+        </div>
+
+        <div class="segmented" id="modePicker">
+          <button type="button" data-mode="driver" class="segment active">Driver</button>
+          <button type="button" data-mode="logist" class="segment">Logist</button>
+          <button type="button" data-mode="manager" class="segment">Manager</button>
+        </div>
+
+        <div id="modeHint" class="note">
+          Driver mobile: offline queue, статусы, координаты, документы и чат по назначенным рейсам.
+        </div>
+      </section>
+
+      <section id="loginPanel" class="panel">
+        <form id="loginForm" class="stack">
+          <div class="form-grid">
+            <label>
+              <span>Email</span>
+              <input id="emailInput" name="email" autocomplete="username">
+            </label>
+            <label>
+              <span>Пароль</span>
+              <input id="passwordInput" name="password" type="password" autocomplete="current-password">
+            </label>
+            <label>
+              <span>Device ID</span>
+              <input id="deviceInput" name="deviceId" value="browser-shell-1">
+            </label>
+          </div>
+          <div id="loginPreset" class="note"></div>
+          <button type="submit">Войти</button>
+        </form>
+      </section>
+
+      <section id="workbench" class="workbench hidden">
+        <nav class="toolbar">
+          <button id="refreshWorkspace" type="button">Обновить</button>
+          <button id="flushQueue" type="button" class="secondary">Синхронизировать очередь</button>
+          <button id="registerPush" type="button" class="secondary">Push</button>
+          <button id="logout" type="button" class="ghost">Выйти</button>
+        </nav>
+
+        <section id="driverView" class="mode-view">
+          <div class="split split-driver">
+            <aside class="panel">
+              <div class="section-head">
+                <h2>Рейсы</h2>
+                <span id="tripCount" class="muted">0</span>
+              </div>
+              <div id="tripList" class="list"></div>
+              <section class="subsection">
+                <div class="section-head">
+                  <h3>Очередь</h3>
+                  <span id="queueCount" class="muted">0</span>
+                </div>
+                <div id="queueList" class="list compact-list"></div>
+              </section>
+            </aside>
+
+            <section class="panel">
+              <div id="driverEmptyState" class="empty">Выберите рейс</div>
+              <div id="driverTripDetail" class="hidden stack">
+                <div class="section-head">
+                  <div>
+                    <span id="tripNumber" class="eyebrow"></span>
+                    <h2 id="tripTitle"></h2>
+                  </div>
+                  <span id="tripStatus" class="status-pill"></span>
+                </div>
+
+                <div class="metric-grid">
+                  <div class="metric-card">
+                    <span class="muted">ТС</span>
+                    <strong id="vehicleLabel">-</strong>
+                  </div>
+                  <div class="metric-card">
+                    <span class="muted">Следующая точка</span>
+                    <strong id="nextPointLabel">-</strong>
+                  </div>
+                  <div class="metric-card">
+                    <span class="muted">ETA</span>
+                    <strong id="etaLabel">-</strong>
+                  </div>
+                  <div class="metric-card">
+                    <span class="muted">Инциденты</span>
+                    <strong id="incidentCount">0</strong>
+                  </div>
+                </div>
+
+                <div class="button-row">
+                  <a id="googleMapsLink" target="_blank" rel="noreferrer" class="link-button hidden">Google Maps</a>
+                  <a id="yandexLink" target="_blank" rel="noreferrer" class="link-button hidden">Yandex Navigator</a>
+                </div>
+
+                <div id="incidentList" class="list compact-list"></div>
+
+                <div class="status-actions">
+                  <button data-action="start" type="button">Начать</button>
+                  <button data-action="arrive_loading" type="button">На погрузке</button>
+                  <button data-action="loaded" type="button">Загружен</button>
+                  <button data-action="in_transit" type="button">В пути</button>
+                  <button data-action="arrive_unloading" type="button">На выгрузке</button>
+                  <button data-action="unloaded" type="button">Выгружен</button>
+                  <button data-action="complete" type="button">Завершить</button>
+                </div>
+
+                <section class="subsection">
+                  <h3>Координаты</h3>
+                  <form id="locationForm" class="form-grid">
+                    <label>
+                      <span>Lat</span>
+                      <input name="lat" inputmode="decimal" placeholder="55.7558">
+                    </label>
+                    <label>
+                      <span>Lon</span>
+                      <input name="lon" inputmode="decimal" placeholder="37.6173">
+                    </label>
+                    <label>
+                      <span>Device ID</span>
+                      <input name="deviceId" placeholder="phone-1">
+                    </label>
+                    <button type="submit">Отправить</button>
+                  </form>
+                </section>
+
+                <section class="subsection">
+                  <h3>Фото документа</h3>
+                  <form id="documentForm" class="stack compact-gap">
+                    <div class="form-grid">
+                      <label>
+                        <span>Тип</span>
+                        <input name="documentType" placeholder="ТТН">
+                      </label>
+                      <label>
+                        <span>Комментарий</span>
+                        <input name="comment" placeholder="Подписан на выгрузке">
+                      </label>
+                      <label>
+                        <span>Контент-тип</span>
+                        <input name="contentType" placeholder="image/jpeg" value="image/jpeg">
+                      </label>
+                    </div>
+                    <label>
+                      <span>Файл</span>
+                      <input id="documentFile" name="file" type="file" accept="image/*,.pdf">
+                    </label>
+                    <div id="documentFileMeta" class="note">Файл не выбран</div>
+                    <button type="submit">Прикрепить</button>
+                  </form>
+                  <div id="documentList" class="list compact-list"></div>
+                </section>
+
+                <section class="subsection">
+                  <h3>Чат</h3>
+                  <div id="chatList" class="list compact-list"></div>
+                  <form id="chatForm" class="inline-form">
+                    <input name="body" placeholder="Сообщение диспетчеру">
+                    <button type="submit">Отправить</button>
+                  </form>
+                </section>
+
+                <section class="subsection">
+                  <div class="section-head">
+                    <h3>FMS readiness</h3>
+                    <span id="driverFmsStatus" class="status-pill">-</span>
+                  </div>
+                  <div id="driverFmsSummary" class="note">Нет FMS-контекста</div>
+                  <div id="driverFmsRequests" class="list compact-list"></div>
+                  <div id="driverFmsWorks" class="list compact-list"></div>
+                </section>
+
+                <section class="subsection">
+                  <h3>Заявка в сервис</h3>
+                  <form id="driverFmsRequestForm" class="stack compact-gap">
+                    <div class="form-grid">
+                      <label>
+                        <span>Тип</span>
+                        <select name="requestType">
+                          <option value="repair">repair</option>
+                          <option value="service">service</option>
+                          <option value="handover">handover</option>
+                          <option value="inspection">inspection</option>
+                          <option value="wash">wash</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>Severity</span>
+                        <select name="severity">
+                          <option value="medium">medium</option>
+                          <option value="high">high</option>
+                          <option value="critical">critical</option>
+                          <option value="low">low</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label>
+                      <span>Описание</span>
+                      <input name="description" placeholder="Опишите неисправность или пересменку">
+                    </label>
+                    <button type="submit">Отправить заявку</button>
+                  </form>
+                </section>
+
+                <section class="subsection">
+                  <h3>Readiness evidence</h3>
+                  <form id="driverFmsEvidenceForm" class="stack compact-gap">
+                    <div class="form-grid">
+                      <label>
+                        <span>Тип evidence</span>
+                        <select name="evidenceType">
+                          <option value="note">note</option>
+                          <option value="photo">photo</option>
+                          <option value="checklist">checklist</option>
+                          <option value="document">document</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>Source</span>
+                        <select name="sourceType">
+                          <option value="manual">manual</option>
+                          <option value="driver_request">driver_request</option>
+                          <option value="service_point">service_point</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label>
+                      <span>Комментарий</span>
+                      <input name="summary" placeholder="Что подтверждает готовность">
+                    </label>
+                    <label>
+                      <span>Файл</span>
+                      <input id="driverFmsEvidenceFile" name="file" type="file" accept="image/*,.pdf">
+                    </label>
+                    <div id="driverFmsEvidenceMeta" class="note">Файл не выбран</div>
+                    <button type="submit">Передать evidence</button>
+                  </form>
+                </section>
+
+                <section class="subsection">
+                  <h3>Service-point event</h3>
+                  <form id="driverFmsServicePointForm" class="stack compact-gap">
+                    <div class="form-grid">
+                      <label>
+                        <span>Service work</span>
+                        <select id="driverFmsServiceWorkId" name="serviceWorkId"></select>
+                      </label>
+                      <label>
+                        <span>Event</span>
+                        <select name="eventType">
+                          <option value="arrived">arrived</option>
+                          <option value="inspection_started">inspection_started</option>
+                          <option value="service_started">service_started</option>
+                          <option value="service_completed">service_completed</option>
+                          <option value="released_to_trip">released_to_trip</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label>
+                      <span>Service point</span>
+                      <input name="servicePoint" placeholder="СТО или площадка">
+                    </label>
+                    <label>
+                      <span>Notes</span>
+                      <input name="notes" placeholder="Комментарий по выпуску или сервису">
+                    </label>
+                    <button type="submit">Отправить event</button>
+                  </form>
+                </section>
+
+                <section class="subsection">
+                  <div class="section-head">
+                    <h3>Push</h3>
+                    <span id="pushCount" class="muted">0</span>
+                  </div>
+                  <div id="pushList" class="list compact-list"></div>
+                </section>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="logistView" class="mode-view hidden">
+          <div class="metric-grid">
+            <div class="metric-card">
+              <span class="muted">Непрочитанные inbox</span>
+              <strong id="logistInboxCount">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Непрочитанные уведомления</span>
+              <strong id="logistNotificationCount">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Открытые инциденты</span>
+              <strong id="logistIncidentCount">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Открытые задачи</span>
+              <strong id="logistTaskCount">0</strong>
+            </div>
+          </div>
+
+          <div class="dashboard-grid">
+            <section class="panel">
+              <div class="section-head">
+                <h2>Инциденты</h2>
+                <span id="logistGeneratedAt" class="muted"></span>
+              </div>
+              <div id="logistIncidentList" class="list"></div>
+            </section>
+
+            <section class="panel">
+              <h2>Risk Trips</h2>
+              <div id="logistRiskList" class="list"></div>
+            </section>
+
+            <section class="panel">
+              <h2>Задачи</h2>
+              <div id="logistTaskList" class="list"></div>
+            </section>
+
+            <section class="panel">
+              <h2>Inbox</h2>
+              <div id="logistInboxList" class="list compact-list"></div>
+            </section>
+
+            <section class="panel">
+              <h2>Уведомления</h2>
+              <div id="logistNotificationList" class="list compact-list"></div>
+            </section>
+
+            <section class="panel">
+              <div class="section-head">
+                <h2>FMS</h2>
+                <span id="logistFmsGeneratedAt" class="muted"></span>
+              </div>
+              <div id="logistFmsSummary" class="list compact-list"></div>
+              <div id="logistFmsBlocked" class="list compact-list"></div>
+              <div id="logistFmsWorks" class="list compact-list"></div>
+            </section>
+
+            <section class="panel">
+              <div class="section-head">
+                <h2>Чат</h2>
+                <div id="logistChatScopeLabel" class="muted">scope не выбран</div>
+              </div>
+              <form id="logistChatScopeForm" class="form-grid">
+                <label>
+                  <span>Scope</span>
+                  <select id="logistChatScopeType" name="scopeType">
+                    <option value="order">Order</option>
+                    <option value="driver">Driver</option>
+                  </select>
+                </label>
+                <label>
+                  <span>ID</span>
+                  <input id="logistChatScopeId" name="scopeId" placeholder="ord_... или drv_...">
+                </label>
+                <button type="submit">Открыть</button>
+              </form>
+              <div id="logistChatList" class="list compact-list"></div>
+              <form id="logistChatForm" class="inline-form">
+                <input name="body" placeholder="Сообщение водителю или по заказу">
+                <button type="submit">Отправить</button>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <section id="managerView" class="mode-view hidden">
+          <div class="metric-grid">
+            <div class="metric-card">
+              <span class="muted">Активные рейсы</span>
+              <strong id="managerActiveOrders">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">С задержкой</span>
+              <strong id="managerDelayedTrips">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Открытые инциденты</span>
+              <strong id="managerOpenIncidents">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Завершённые</span>
+              <strong id="managerCompletedOrders">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Выручка</span>
+              <strong id="managerRevenue">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Маржа</span>
+              <strong id="managerMargin">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Дебиторка</span>
+              <strong id="managerReceivable">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="muted">Флот online</span>
+              <strong id="managerConnected">0</strong>
+            </div>
+          </div>
+
+          <div class="dashboard-grid manager-grid">
+            <section class="panel">
+              <h2>Fleet</h2>
+              <div id="managerFleet" class="list compact-list"></div>
+            </section>
+
+            <section class="panel">
+              <h2>Weekly Summary</h2>
+              <div id="managerWeeklySummary" class="note wide-note"></div>
+            </section>
+
+            <section class="panel">
+              <h2>Critical Trips</h2>
+              <div id="managerCriticalTrips" class="list"></div>
+            </section>
+
+            <section class="panel">
+              <h2>FMS readiness</h2>
+              <div id="managerFmsSummary" class="list compact-list"></div>
+            </section>
+          </div>
+        </section>
+      </section>
+
+      <div id="toast" class="toast hidden"></div>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

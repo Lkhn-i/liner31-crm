@@ -1,0 +1,2043 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Лайнер CRM</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="app-shell">
+    <aside class="shell-sidebar">
+      <div class="brand-block">
+        <strong>Лайнер CRM</strong>
+        <span>Логистика, рейсы и автопарк</span>
+      </div>
+      <nav class="sidebar-nav" aria-label="Разделы кабинета">
+        <span class="nav-group">Старт</span>
+        <a class="active" href="#access">Доступ</a>
+        <a href="#start">Быстрый старт</a>
+        <a href="#overview">Сводка</a>
+        <span class="nav-group">Операции</span>
+        <a href="#monitoring">Мониторинг</a>
+        <a href="#directories">Справочники</a>
+        <a href="#planning">Планирование</a>
+          <a href="#fms">Эксплуатация</a>
+        <a href="#orders">Заявки</a>
+        <a href="#loads">Загрузки</a>
+        <span class="nav-group">Контроль</span>
+        <a href="#reports">Отчеты</a>
+        <a href="#integrations">Интеграции</a>
+        <a href="#communications">Чаты и уведомления</a>
+        <span class="nav-group">Администрирование</span>
+        <a href="#team">Сотрудники</a>
+        <a href="#admin">Настройки платформы</a>
+        <a href="#support">Поддержка</a>
+        <a href="#activity">Активность</a>
+        <a href="#api-log">Журнал действий</a>
+      </nav>
+      <div class="sidebar-rail">
+        <p class="eyebrow">Сессия</p>
+        <div id="sidebarSession" class="sidebar-session">
+          Войдите в рабочее пространство.
+        </div>
+      </div>
+    </aside>
+
+    <main class="shell-main">
+      <header class="page-header">
+        <div class="page-heading">
+          <p class="eyebrow">Рабочее пространство</p>
+          <h1>Операционный центр перевозчика</h1>
+          <p>Заявки, транспорт, мониторинг, ремонт, документы, деньги и обмен с внешними системами собраны в одном спокойном рабочем интерфейсе.</p>
+        </div>
+        <div class="header-actions">
+          <button id="refreshWorkspaceButton" type="button">Обновить</button>
+          <button id="logoutButton" type="button" class="ghost-button">Выйти</button>
+        </div>
+      </header>
+
+      <div class="utility-bar" aria-label="Операционные быстрые ссылки">
+        <a href="#start">Новый рейс</a>
+        <a href="#monitoring">Транспорт на карте</a>
+        <a href="#communications">Диалоги</a>
+        <a href="#support">Поддержка</a>
+        <span id="topbarCounters">Загрузите кабинет, чтобы увидеть счетчики.</span>
+      </div>
+
+      <div id="flashBanner" class="flash-banner" hidden></div>
+
+      <section id="access" class="panel access-panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Личный кабинет</p>
+            <h2>Вход в Лайнер CRM</h2>
+            <p class="panel-copy">Войдите по выданному доступу или зарегистрируйте компанию как руководитель.</p>
+          </div>
+        </div>
+        <div class="auth-layout">
+          <article id="loginPanel" class="card auth-card">
+            <div class="card-head">
+              <h3>Вход</h3>
+              <p>Для руководителя и сотрудников, которым уже выдали логин и пароль.</p>
+            </div>
+            <form id="loginForm" class="stack">
+              <label>
+                Логин или почта
+                <input id="loginEmail" type="email" autocomplete="username" placeholder="name@company.ru">
+              </label>
+              <label>
+                Пароль
+                <input id="loginPassword" type="password" autocomplete="current-password">
+              </label>
+              <button type="submit">Войти</button>
+            </form>
+            <div class="auth-secondary">
+              <span>Первый вход руководителя?</span>
+              <button id="showSignupButton" type="button" class="ghost-button">Зарегистрировать компанию</button>
+            </div>
+          </article>
+
+          <article id="signupPanel" class="card auth-card auth-card-wide" hidden>
+            <div class="card-head row-space">
+              <div>
+                <h3>Регистрация компании</h3>
+                <p>Найдите компанию по названию или ИНН, проверьте реквизиты и создайте профиль руководителя.</p>
+              </div>
+              <button id="showLoginButton" type="button" class="ghost-button">К входу</button>
+            </div>
+            <form id="signupForm" class="stack">
+              <div class="form-section">
+                <strong>Компания</strong>
+                <span>Начните вводить название или ИНН, затем выберите правильное юридическое лицо из подсказок.</span>
+              </div>
+              <label>
+                Название или ИНН
+                <input id="signupCompanyQuery" autocomplete="organization" placeholder="Например, Лайнер или 7700000000">
+              </label>
+              <div id="companySuggestions" class="suggestion-list" aria-live="polite"></div>
+              <div id="selectedCompanySummary" class="company-summary" hidden></div>
+              <label>
+                Полное название компании
+                <input id="signupOrganizationName" autocomplete="organization" placeholder="ООО &quot;Лайнер 31&quot;">
+              </label>
+              <div class="two-column-grid">
+                <label>
+                  ИНН
+                  <input id="signupInn" inputmode="numeric" placeholder="10 или 12 цифр">
+                </label>
+                <label>
+                  КПП
+                  <input id="signupKpp" inputmode="numeric" placeholder="9 цифр">
+                </label>
+              </div>
+              <label>
+                ОГРН
+                <input id="signupOgrn" inputmode="numeric" placeholder="13 или 15 цифр">
+              </label>
+              <label>
+                Юридический адрес
+                <input id="signupLegalAddress" autocomplete="street-address" placeholder="Адрес из карточки компании">
+              </label>
+              <div class="form-section">
+                <strong>Руководитель</strong>
+                <span>Этот пользователь сможет добавлять сотрудников и выдавать им доступы.</span>
+              </div>
+              <label>
+                Должность
+                <input id="signupOwnerPosition" autocomplete="organization-title" value="Генеральный директор">
+              </label>
+              <label>
+                Почта руководителя
+                <input id="signupAdminEmail" type="email" autocomplete="email" placeholder="director@company.ru">
+              </label>
+              <label>
+                ФИО руководителя
+                <input id="signupAdminFullName" autocomplete="name" placeholder="Иванов Иван Иванович">
+              </label>
+              <label>
+                Пароль
+                <input id="signupAdminPassword" type="password" autocomplete="new-password">
+              </label>
+              <label>
+                Часовой пояс
+                <input id="signupTimezone" value="Europe/Moscow">
+              </label>
+              <button type="submit">Зарегистрироваться</button>
+            </form>
+          </article>
+        </div>
+        <div id="sessionSummary" class="session-inline empty-state">
+          Войдите, чтобы загрузить кабинет.
+        </div>
+      </section>
+
+      <section id="start" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Быстрый старт</p>
+            <h2>Быстрый старт и первая заявка</h2>
+            <p class="panel-copy">Короткий маршрут для первого рабочего дня: техника, водитель, клиент, рейс, документ и обратная загрузка.</p>
+          </div>
+        </div>
+        <div id="startSummary" class="metric-grid"></div>
+        <div id="startSteps" class="onboarding-steps"></div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Минимальные справочники</h3>
+              <p>Машина, водитель, клиент и избранные адреса для первого дня.</p>
+            </div>
+            <form id="startQuickSetupForm" class="stack compact-form">
+              <label>
+                Госномер
+                <input id="startVehiclePlate" value="А001АА799">
+              </label>
+              <label>
+                Марка
+                <input id="startVehicleBrand" value="KAMAZ">
+              </label>
+              <label>
+                Модель
+                <input id="startVehicleModel" value="54901">
+              </label>
+              <label>
+                Водитель
+                <input id="startDriverName" value="Иван Петров">
+              </label>
+              <label>
+                Телефон водителя
+                <input id="startDriverPhone" value="+79990000000">
+              </label>
+              <label>
+                Клиент
+                <input id="startCustomerName" value="Первый клиент">
+              </label>
+              <label>
+                ИНН клиента
+                <input id="startCustomerInn" value="7700000000">
+              </label>
+              <label>
+                Частая загрузка
+                <input id="startAddressLoading" value="Москва, склад Север">
+              </label>
+              <label>
+                Частая выгрузка
+                <input id="startAddressUnloading" value="Казань, терминал">
+              </label>
+              <button type="submit">Заполнить первый день</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Первая заявка</h3>
+              <p>Упрощенная форма рейса без обязательной настройки интеграций.</p>
+            </div>
+            <form id="startFirstOrderForm" class="stack compact-form">
+              <label>
+                Клиент
+                <input id="startOrderCustomerName" value="Первый клиент">
+              </label>
+              <label>
+                Груз
+                <input id="startOrderCargoName" value="Паллетный груз">
+              </label>
+              <label>
+                Загрузка
+                <input id="startOrderLoadingAddress" value="Москва, склад Север">
+              </label>
+              <label>
+                Выгрузка
+                <input id="startOrderUnloadingAddress" value="Казань, терминал">
+              </label>
+              <label>
+                Стоимость
+                <input id="startOrderPriceAmount" type="number" min="0" value="85000">
+              </label>
+              <label>
+                Машина
+                <select id="startOrderVehicleId"></select>
+              </label>
+              <label>
+                Водитель
+                <select id="startOrderDriverId"></select>
+              </label>
+              <label class="checkbox-row">
+                <input id="startOrderSaveAddresses" type="checkbox" checked>
+                Сохранить адреса
+              </label>
+              <button type="submit">Создать первую заявку</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Документ и возврат</h3>
+              <p>Один документ, финансовая сводка и подсказка обратной загрузки.</p>
+            </div>
+            <form id="startDocumentForm" class="stack compact-form">
+              <label>
+                Заявка
+                <select id="startDocumentOrderId"></select>
+              </label>
+              <label>
+                Тип документа
+                <select id="startDocumentType">
+                  <option value="waybill">Путевой лист</option>
+                  <option value="contract_request">Заявка-договор</option>
+                </select>
+              </label>
+              <label class="checkbox-row">
+                <input id="startDocumentCreateInvoice" type="checkbox" checked>
+                Создать счет
+              </label>
+              <button type="submit">Создать документ</button>
+            </form>
+            <div class="stack bordered-top">
+              <label>
+                Обратная загрузка для заявки
+                <select id="startReturnOrderId"></select>
+              </label>
+              <button id="startReturnLoadsButton" type="button" class="ghost-button">Найти обратную загрузку</button>
+            </div>
+          </article>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Финансовая сводка</h3>
+              <p>Компактная сводка без полного бухгалтерского контура.</p>
+            </div>
+            <div id="startFinanceDashboard" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Сохраненные адреса</h3>
+              <p>Подсказки для повторяемых загрузок и выгрузок.</p>
+            </div>
+            <div id="startSavedAddresses" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Рекомендации возврата</h3>
+              <p>Рыночные и внутренние подсказки после выгрузки.</p>
+            </div>
+            <div id="startReturnLoads" class="list-stack"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="overview" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Сводка</p>
+            <h2>Операционная сводка</h2>
+            <p class="panel-copy">Ключевые показатели логистики, автопарка, дебиторки и контроля исполнения.</p>
+          </div>
+        </div>
+        <div id="overviewMetrics" class="metric-grid"></div>
+        <div id="overviewRail" class="two-column-grid"></div>
+      </section>
+
+      <section id="monitoring" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Мониторинг</p>
+            <h2>Мониторинг транспорта</h2>
+            <p class="panel-copy">GPS/ГЛОНАСС экран для диспетчера: фильтры, карта, подключение провайдера и диагностика связи.</p>
+          </div>
+        </div>
+        <div id="monitoringSummary" class="metric-grid"></div>
+        <div class="workspace-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Фильтры и подключение</h3>
+              <p>Логист, техника, типы ТС/прицепов и мастер подключения мониторинга.</p>
+            </div>
+            <div class="filter-row">
+              <label class="field-inline">
+                Логист
+                <select id="monitoringLogistFilter"></select>
+              </label>
+              <label class="field-inline">
+                Грузовик
+                <select id="monitoringVehicleFilter"></select>
+              </label>
+            </div>
+            <div class="filter-row">
+              <label class="field-inline">
+                Тип грузовика
+                <input id="monitoringVehicleTypeFilter" placeholder="тягач">
+              </label>
+              <label class="field-inline">
+                Тип прицепа
+                <input id="monitoringTrailerTypeFilter" placeholder="тент">
+              </label>
+            </div>
+            <div class="inline-grid">
+              <label class="checkbox-row">
+                <input id="monitoringOnlyMine" type="checkbox">
+                Только мои машины
+              </label>
+              <label class="checkbox-row">
+                <input id="monitoringRoadDrying" type="checkbox" checked>
+                Просушка дорог 2026
+              </label>
+            </div>
+            <form id="monitoringProviderForm" class="stack compact-form bordered-top">
+              <label>
+                Система мониторинга
+                <select id="monitoringProvider">
+                  <option value="wialon">Виалон (Wialon)</option>
+                </select>
+              </label>
+              <label>
+                Название подключения
+                <input id="monitoringProviderName" value="Wialon основной">
+              </label>
+              <label>
+                Адрес системы
+                <input id="monitoringProviderUrl" value="gps.example.ru">
+              </label>
+              <label>
+                Логин
+                <input id="monitoringProviderUsername" value="dispatcher">
+              </label>
+              <label>
+                Пароль
+                <input id="monitoringProviderPassword" type="password" value="change-me">
+              </label>
+              <button type="submit">Подключить систему</button>
+            </form>
+            <div id="monitoringProviderCatalog" class="token-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Карта и состояние</h3>
+              <p>Операционная карта с последними координатами, ограничениями и состояниями машин.</p>
+            </div>
+            <div id="monitoringMapCanvas" class="map-canvas"></div>
+            <div class="two-column-grid">
+              <div>
+                <h3>Подключения</h3>
+                <div id="monitoringConnections" class="list-stack"></div>
+              </div>
+              <div>
+                <h3>Диагностика</h3>
+                <div id="monitoringDiagnostics" class="list-stack"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="team" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Сотрудники</p>
+            <h2>Сотрудники и доступ</h2>
+            <p class="panel-copy">Руководитель добавляет сотрудников, назначает им роли и передает логин с паролем для входа.</p>
+          </div>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Компания</h3>
+              <p>Название, часовой пояс и доступные роли.</p>
+            </div>
+            <form id="organizationForm" class="stack compact-form">
+              <label>
+                Название
+                <input id="organizationName">
+              </label>
+              <label>
+                Часовой пояс
+                <input id="organizationTimezone">
+              </label>
+              <button type="submit">Обновить организацию</button>
+            </form>
+            <div id="rolesList" class="token-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Создать сотрудника</h3>
+              <p>Заполните данные, выберите роль и передайте сотруднику логин с паролем.</p>
+            </div>
+            <form id="userForm" class="stack compact-form">
+              <label>
+                Почта для входа
+                <input id="userEmail" type="email">
+              </label>
+              <label>
+                Полное имя
+                <input id="userFullName">
+              </label>
+              <label>
+                Телефон
+                <input id="userPhone">
+              </label>
+              <label>
+                Пароль для входа
+                <span class="inline-input-action">
+                  <input id="userPassword" type="text" autocomplete="new-password">
+                  <button id="generateUserPasswordButton" type="button" class="ghost-button">Сгенерировать</button>
+                </span>
+              </label>
+              <label>
+                Роль
+                <select id="userRole"></select>
+              </label>
+              <button type="submit">Создать сотрудника</button>
+            </form>
+            <form id="inviteForm" class="stack compact-form bordered-top">
+              <label>
+                Почта для приглашения
+                <input id="inviteEmail" type="email">
+              </label>
+              <label>
+                Роль
+                <select id="inviteRole"></select>
+              </label>
+              <button type="submit">Отправить приглашение</button>
+            </form>
+          </article>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Сотрудники</h3>
+              <p>Люди, которые могут войти в кабинет компании.</p>
+            </div>
+            <div id="usersList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Выданные доступы</h3>
+              <p>Логины и пароли, созданные в этой сессии для передачи сотрудникам.</p>
+            </div>
+            <div id="issuedCredentialsList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Приглашения</h3>
+              <p>Непринятые доступы.</p>
+            </div>
+            <div id="invitationsList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Возможности и права</h3>
+              <p>Какие разделы и действия включены для компании.</p>
+            </div>
+            <div id="featureFlagsList" class="list-stack"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="admin" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Администрирование</p>
+            <h2>Модули, формы и расчеты платформы</h2>
+            <p class="panel-copy">Управление модулями, сервисными пользователями, формами, лицензией и расчетами по платформе.</p>
+          </div>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Модули платформы</h3>
+              <p>Включение разделов, тарифные ограничения и ранний доступ.</p>
+            </div>
+            <form id="adminModuleForm" class="stack compact-form">
+              <label>
+                Модуль
+                <select id="adminModuleKey"></select>
+              </label>
+              <label>
+                Минимальный тариф
+                <select id="adminModuleEdition">
+                  <option value="school">Школьный</option>
+                  <option value="growth">Рост</option>
+                  <option value="pro">Профи</option>
+                  <option value="enterprise">Корпоративный</option>
+                </select>
+              </label>
+              <label class="checkbox-row">
+                <input id="adminModuleEnabled" type="checkbox" checked>
+                <span>Модуль включен</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="adminModuleEarlyAccess" type="checkbox">
+                <span>Ранний доступ</span>
+              </label>
+              <button type="submit">Сохранить модуль</button>
+            </form>
+            <div id="adminModulesSummary" class="meta-block bordered-top"></div>
+            <div id="adminModulesList" class="list-stack bordered-top"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Настройка полей</h3>
+              <p>Видимость и обязательность полей для заявки, груза, точки и ставки.</p>
+            </div>
+            <form id="adminFieldSchemaForm" class="stack compact-form">
+              <label>
+                Раздел
+                <select id="adminFieldEntity">
+                  <option value="order">Заявка</option>
+                  <option value="cargo">Груз</option>
+                  <option value="order_point">Точка маршрута</option>
+                  <option value="bid">Ставка</option>
+                </select>
+              </label>
+              <label>
+                Поле
+                <select id="adminFieldKey"></select>
+              </label>
+              <label class="checkbox-row">
+                <input id="adminFieldVisible" type="checkbox" checked>
+                <span>Поле видно в форме</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="adminFieldRequired" type="checkbox">
+                <span>Поле обязательно</span>
+              </label>
+              <label>
+                Подсказка
+                <input id="adminFieldHelpText" placeholder="Подсказка для оператора">
+              </label>
+              <button type="submit">Сохранить схему</button>
+            </form>
+            <div id="adminFieldSchemasList" class="list-stack bordered-top"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Сервисные пользователи</h3>
+              <p>Служебные учетные записи для обмена с внешними системами.</p>
+            </div>
+            <form id="adminServiceUserForm" class="stack compact-form">
+              <label>
+                Имя
+                <input id="adminServiceUserName" placeholder="Обмен с учетной системой">
+              </label>
+              <label>
+                Почта
+                <input id="adminServiceUserEmail" placeholder="Можно оставить пустым">
+              </label>
+              <label>
+                Система обмена
+                <select id="adminServiceUserSystemId"></select>
+              </label>
+              <label>
+                Права через запятую
+                <input id="adminServiceUserScopes" placeholder="импорт заявок, экспорт статусов">
+              </label>
+              <button type="submit">Создать сервисного пользователя</button>
+            </form>
+            <div id="adminServiceUserCredentials" class="meta-block bordered-top"></div>
+            <div id="adminServiceUsersList" class="list-stack bordered-top"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Лицензия и расчетный счет</h3>
+              <p>Тариф, статус лицензии и период доступа.</p>
+            </div>
+            <form id="adminBillingAccountForm" class="stack compact-form">
+              <label>
+                Тариф
+                <select id="adminBillingEdition">
+                  <option value="school">Школьный</option>
+                  <option value="growth">Рост</option>
+                  <option value="pro">Профи</option>
+                  <option value="enterprise">Корпоративный</option>
+                </select>
+              </label>
+              <label>
+                Статус лицензии
+                <select id="adminBillingStatus">
+                  <option value="trial">Пробный период</option>
+                  <option value="active">Активна</option>
+                  <option value="grace">Льготный период</option>
+                  <option value="expired">Истекла</option>
+                  <option value="suspended">Приостановлена</option>
+                </select>
+              </label>
+              <label>
+                Период с
+                <input id="adminBillingFrom" type="date">
+              </label>
+              <label>
+                Период по
+                <input id="adminBillingTo" type="date">
+              </label>
+              <label>
+                Рабочих мест
+                <input id="adminBillingSeats" type="number" min="1" value="25">
+              </label>
+              <label class="checkbox-row">
+                <input id="adminBillingAutoRenew" type="checkbox">
+                <span>Автопродление</span>
+              </label>
+              <label>
+                Комментарий
+                <input id="adminBillingComment" placeholder="Примечание к лицензии">
+              </label>
+              <button type="submit">Сохранить лицензию</button>
+            </form>
+            <div id="adminBillingSummary" class="meta-block bordered-top"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Счета, платежи и списания</h3>
+              <p>Расчеты за платформу отдельно от операционной экономики рейсов.</p>
+            </div>
+            <form id="adminBillingDocumentForm" class="stack compact-form">
+              <label>
+                Документ
+                <select id="adminBillingDocumentKind">
+                  <option value="invoice">Счет</option>
+                  <option value="adjustment">Корректировка</option>
+                </select>
+              </label>
+              <label>
+                Сумма
+                <input id="adminBillingDocumentAmount" type="number" min="1" value="12000">
+              </label>
+              <label>
+                Период с
+                <input id="adminBillingDocumentFrom" type="date">
+              </label>
+              <label>
+                Период по
+                <input id="adminBillingDocumentTo" type="date">
+              </label>
+              <button type="submit">Создать расчетный документ</button>
+            </form>
+            <form id="adminBillingPaymentForm" class="stack compact-form bordered-top">
+              <label>
+                Документ
+                <select id="adminBillingPaymentDocumentId"></select>
+              </label>
+              <label>
+                Сумма
+                <input id="adminBillingPaymentAmount" type="number" min="1" value="6000">
+              </label>
+              <label>
+                Метод
+                <select id="adminBillingPaymentMethod">
+                  <option value="bank">Банк</option>
+                  <option value="card">Карта</option>
+                  <option value="cash">Наличные</option>
+                </select>
+              </label>
+              <button type="submit">Провести платеж</button>
+            </form>
+            <form id="adminBillingWriteOffForm" class="stack compact-form bordered-top">
+              <label>
+                Документ
+                <select id="adminBillingWriteOffDocumentId"></select>
+              </label>
+              <label>
+                Сумма
+                <input id="adminBillingWriteOffAmount" type="number" min="1" value="1000">
+              </label>
+              <label>
+                Причина
+                <input id="adminBillingWriteOffReason" value="Корректировка">
+              </label>
+              <button type="submit">Списать сумму</button>
+            </form>
+            <div id="adminBillingDocumentsList" class="list-stack bordered-top"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Каталог платформы</h3>
+              <p>Шаблоны маршрутов, документы, системы обмена и справочники.</p>
+            </div>
+            <div id="adminCatalogRoutes" class="list-stack"></div>
+            <div id="adminCatalogDocuments" class="list-stack bordered-top"></div>
+            <div id="adminCatalogSystems" class="list-stack bordered-top"></div>
+            <div id="adminCatalogClassifications" class="list-stack bordered-top"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="directories" class="panel">
+        <div class="panel-head registry-head">
+          <div>
+            <p class="eyebrow">Справочники</p>
+            <h2>Справочники</h2>
+            <p class="panel-copy">Единый реестр техники, водителей, контрагентов и адресов с быстрым редактированием.</p>
+          </div>
+          <div id="registryTabs" class="segmented-tabs" role="tablist" aria-label="Справочники">
+            <button type="button" data-entity="vehicles">Тягачи</button>
+            <button type="button" data-entity="trailers">Прицепы</button>
+            <button type="button" data-entity="drivers">Водители</button>
+            <button type="button" data-entity="counterparties">Контрагенты</button>
+            <button type="button" data-entity="addresses">Адреса</button>
+          </div>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3 id="registryFormTitle">Новая запись</h3>
+              <p id="registryFormHint">Форма выбранного справочника.</p>
+            </div>
+            <form id="registryForm" class="stack compact-form">
+              <div id="registryFields" class="stack"></div>
+              <div class="form-actions">
+                <button type="submit" id="registrySubmitButton">Сохранить</button>
+                <button type="button" id="registryResetButton" class="ghost-button">Сбросить</button>
+              </div>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head row-space">
+              <div>
+                <h3 id="registryTitle">Реестр</h3>
+                <p id="registrySubtitle">Список записей выбранного справочника.</p>
+              </div>
+              <button id="exportRegistryButton" type="button" class="ghost-button">Скачать файл</button>
+            </div>
+            <div id="registryTable" class="table-frame"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="planning" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Планирование</p>
+            <h2>Планирование</h2>
+            <p class="panel-copy">Доска доступности, сервисные окна и рекомендации по следующему рейсу.</p>
+          </div>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Доска</h3>
+              <p>Горизонт, город и события ревизии.</p>
+            </div>
+            <form id="planningBoardForm" class="stack compact-form">
+              <label>
+                С
+                <input id="planningFrom" type="datetime-local">
+              </label>
+              <label>
+                До
+                <input id="planningTo" type="datetime-local">
+              </label>
+              <label>
+                Город
+                <input id="planningCity" placeholder="Москва">
+              </label>
+              <div class="form-actions">
+                <button type="submit">Загрузить доску</button>
+                <button id="planningEventsButton" type="button" class="ghost-button">События</button>
+              </div>
+            </form>
+            <div id="planningBoardMeta" class="meta-block"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Сервис и комментарии</h3>
+              <p>Плановые работы и диспетчерские заметки.</p>
+            </div>
+            <form id="planningServiceWindowForm" class="stack compact-form">
+              <label>
+                Машина
+                <select id="planningVehicleId"></select>
+              </label>
+              <label>
+                Тип окна
+                <select id="planningWindowType">
+                  <option value="maintenance">Плановое ТО</option>
+                  <option value="repair">Ремонт</option>
+                  <option value="inspection">Осмотр</option>
+                  <option value="wash">Мойка</option>
+                  <option value="other">Другое</option>
+                </select>
+              </label>
+              <label>
+                Город
+                <input id="planningWindowCity" placeholder="Москва">
+              </label>
+              <label>
+                Старт
+                <input id="planningWindowStart" type="datetime-local">
+              </label>
+              <label>
+                Финиш
+                <input id="planningWindowEnd" type="datetime-local">
+              </label>
+              <label>
+                Причина
+                <input id="planningWindowReason" value="Плановое ТО">
+              </label>
+              <button type="submit">Создать окно</button>
+            </form>
+            <form id="planningCommentForm" class="stack compact-form bordered-top">
+              <label>
+                Машина
+                <select id="planningCommentVehicleId"></select>
+              </label>
+              <label>
+                Комментарий
+                <textarea id="planningCommentBody" rows="3"></textarea>
+              </label>
+              <button type="submit">Добавить комментарий</button>
+            </form>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Рекомендации</h3>
+              <p>Генерация и разбор рекомендаций.</p>
+            </div>
+            <form id="planningRecommendationForm" class="stack compact-form">
+              <label>
+                Лимит
+                <input id="planningRecommendationLimit" type="number" min="1" value="5">
+              </label>
+              <button type="submit">Подобрать рекомендации</button>
+            </form>
+            <div id="planningRecommendations" class="list-stack"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Строки доски</h3>
+              <p>Доступность техники по городу и окнам.</p>
+            </div>
+            <div id="planningBoardRows" class="table-frame"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>События планирования</h3>
+              <p>История ревизий и действий.</p>
+            </div>
+            <div id="planningEvents" class="list-stack"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="fms" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Эксплуатация</p>
+            <h2>Эксплуатация, сервис и техготовность</h2>
+            <p class="panel-copy">Сервисные работы, планы ТО, осмотры и решения по выпуску машины в рейс.</p>
+          </div>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Сводка эксплуатации</h3>
+              <p>Блокировки выпуска, активный сервис и незакрытые запросы.</p>
+            </div>
+            <div id="fmsSummary" class="stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>План ТО</h3>
+              <p>Плановое сервисное окно для доски и контроля готовности.</p>
+            </div>
+            <form id="fmsMaintenancePlanForm" class="stack compact-form">
+              <label>
+                Машина
+                <select id="fmsMaintenanceVehicleId"></select>
+              </label>
+              <label>
+                Тип
+                <select id="fmsMaintenanceType">
+                  <option value="maintenance">Плановое ТО</option>
+                  <option value="repair">Ремонт</option>
+                  <option value="inspection">Осмотр</option>
+                  <option value="wash">Мойка</option>
+                  <option value="other">Другое</option>
+                </select>
+              </label>
+              <label>
+                Город
+                <input id="fmsMaintenanceCity" placeholder="Москва">
+              </label>
+              <label>
+                Старт
+                <input id="fmsMaintenanceStart" type="datetime-local">
+              </label>
+              <label>
+                Финиш
+                <input id="fmsMaintenanceEnd" type="datetime-local">
+              </label>
+              <label>
+                Причина
+                <input id="fmsMaintenanceReason" value="Плановое ТО">
+              </label>
+              <button type="submit">Создать окно</button>
+            </form>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Сервисная работа</h3>
+              <p>Факт работ с привязкой к плану и проверке готовности.</p>
+            </div>
+            <form id="fmsServiceWorkForm" class="stack compact-form">
+              <label>
+                Машина
+                <select id="fmsServiceVehicleId"></select>
+              </label>
+              <label>
+                План
+                <select id="fmsServicePlanId"></select>
+              </label>
+              <label>
+                Тип
+                <select id="fmsServiceType">
+                  <option value="maintenance">Плановое ТО</option>
+                  <option value="repair">Ремонт</option>
+                  <option value="inspection">Осмотр</option>
+                  <option value="wash">Мойка</option>
+                  <option value="other">Другое</option>
+                </select>
+              </label>
+              <label>
+                Сервисная точка
+                <input id="fmsServicePoint" placeholder="СТО Москва Север">
+              </label>
+              <label>
+                Старт
+                <input id="fmsServiceStart" type="datetime-local">
+              </label>
+              <label>
+                Финиш
+                <input id="fmsServiceEnd" type="datetime-local">
+              </label>
+              <label>
+                Заметки
+                <input id="fmsServiceNotes" value="Работа сервиса">
+              </label>
+              <button type="submit">Создать сервисную работу</button>
+            </form>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Осмотр</h3>
+              <p>Результат осмотра, который влияет на выпуск в рейс.</p>
+            </div>
+            <form id="fmsInspectionForm" class="stack compact-form">
+              <label>
+                Машина
+                <select id="fmsInspectionVehicleId"></select>
+              </label>
+              <label>
+                Сервисная работа
+                <select id="fmsInspectionServiceWorkId"></select>
+              </label>
+              <label>
+                Тип осмотра
+                <select id="fmsInspectionType">
+                  <option value="pre_trip">Перед рейсом</option>
+                  <option value="post_service">После сервиса</option>
+                  <option value="line">Линия</option>
+                  <option value="safety">Безопасность</option>
+                </select>
+              </label>
+              <label>
+                Решение
+                <select id="fmsInspectionVerdict">
+                  <option value="passed">Пройдено</option>
+                  <option value="warning">Есть замечания</option>
+                  <option value="failed">Не пройдено</option>
+                </select>
+              </label>
+              <label>
+                Итог
+                <input id="fmsInspectionSummary" value="Проверка после сервиса">
+              </label>
+              <button type="submit">Записать осмотр</button>
+            </form>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Выпуск в рейс</h3>
+              <p>Решение о готовности машины к назначению.</p>
+            </div>
+            <form id="fmsReleaseForm" class="stack compact-form">
+              <label>
+                Машина
+                <select id="fmsReleaseVehicleId"></select>
+              </label>
+              <label>
+                Сервисная работа
+                <select id="fmsReleaseServiceWorkId"></select>
+              </label>
+              <label>
+                Статус
+                <select id="fmsReleaseStatus">
+                  <option value="ready">Готова</option>
+                  <option value="blocked">Заблокирована</option>
+                </select>
+              </label>
+              <label>
+                Причина
+                <input id="fmsReleaseReason" value="Выпущено в линию">
+              </label>
+              <label>
+                Действует до
+                <input id="fmsReleaseValidUntil" type="datetime-local">
+              </label>
+              <button type="submit">Применить решение</button>
+            </form>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Готовность</h3>
+              <p>Текущая готовность техники к назначению.</p>
+            </div>
+            <div id="fmsReadinessTable" class="table-frame"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Сервисные работы</h3>
+              <p>Сервисные работы, проверка готовности и быстрые действия.</p>
+            </div>
+            <div id="fmsServiceWorksList" class="list-stack"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Планы ТО</h3>
+              <p>Плановые окна, которые публикуются на доске.</p>
+            </div>
+            <div id="fmsMaintenancePlansList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Запросы водителей</h3>
+              <p>Ремонт, пересменка и сигналы из мобильного кабинета.</p>
+            </div>
+            <div id="fmsDriverRequestsList" class="list-stack"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Осмотры</h3>
+              <p>Последние результаты проверок.</p>
+            </div>
+            <div id="fmsInspectionsList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Решения по выпуску</h3>
+              <p>История готовности, причин и подтверждений.</p>
+            </div>
+            <div id="fmsReleaseReadinessList" class="list-stack"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="orders" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Заявки</p>
+            <h2>Заявки и рабочее место логиста</h2>
+            <p class="panel-copy">Реестр, карточка, маршрут, мониторинг, документы, финансы и история в одном рабочем месте.</p>
+          </div>
+        </div>
+        <div class="workspace-grid">
+          <article class="card order-registry-card">
+            <div class="card-head">
+              <h3>Реестр заявок</h3>
+              <p>Фильтрация, создание и выбор карточки.</p>
+            </div>
+            <div class="filter-row">
+              <label class="field-inline">
+                Поиск
+                <input id="ordersSearch" placeholder="Номер или груз">
+              </label>
+              <label class="field-inline">
+                Статус
+                <select id="ordersStatusFilter">
+                  <option value="all">Все</option>
+                  <option value="draft">Черновик</option>
+                  <option value="ready">Готова</option>
+                  <option value="in_work">В работе</option>
+                  <option value="completed">Завершена</option>
+                  <option value="cancelled">Отменена</option>
+                </select>
+              </label>
+            </div>
+            <form id="orderForm" class="stack compact-form bordered-top">
+              <label>
+                Номер заявки
+                <input id="orderNumber" placeholder="Можно оставить пустым">
+              </label>
+              <label>
+                Контрагент
+                <select id="orderCustomerId"></select>
+              </label>
+              <label>
+                Ответственный
+                <select id="orderResponsibleUserId"></select>
+              </label>
+              <label>
+                Груз
+                <input id="orderCargoName" placeholder="Описание груза">
+              </label>
+              <label>
+                Вес, кг
+                <input id="orderCargoWeightKg" type="number" min="0" step="1">
+              </label>
+              <label>
+                Объем, м3
+                <input id="orderCargoVolumeM3" type="number" min="0" step="0.1">
+              </label>
+              <label>
+                Места
+                <input id="orderCargoPlaces" type="number" min="0" step="1">
+              </label>
+              <label>
+                Температурный режим
+                <input id="orderCargoTemperatureMode" placeholder="+2..+6">
+              </label>
+              <label>
+                Класс опасности
+                <input id="orderCargoHazardClass" placeholder="Например, 3">
+              </label>
+              <label>
+                Стоимость
+                <input id="orderPriceAmount" type="number" min="0" value="85000">
+              </label>
+              <label>
+                План старт
+                <input id="orderPlannedStartAt" type="datetime-local">
+              </label>
+              <label>
+                План завершения
+                <input id="orderPlannedEndAt" type="datetime-local">
+              </label>
+              <label>
+                Адрес загрузки
+                <input id="orderLoadingAddress" placeholder="Москва, склад">
+              </label>
+              <label>
+                Адрес выгрузки
+                <input id="orderUnloadingAddress" placeholder="Казань, терминал">
+              </label>
+              <button type="submit">Создать заявку</button>
+            </form>
+            <div id="ordersTable" class="table-frame bordered-top"></div>
+          </article>
+
+          <article class="card order-workspace-card">
+            <div id="selectedOrderHeader" class="selected-order-header empty-state">
+              Выберите заявку из реестра.
+            </div>
+            <div id="orderWorkspaceTabs" class="segmented-tabs order-tabs" role="tablist" aria-label="Карточка заявки">
+              <button type="button" data-tab="summary">Сводка</button>
+              <button type="button" data-tab="route">Маршрут</button>
+              <button type="button" data-tab="monitoring">Мониторинг</button>
+              <button type="button" data-tab="documents">Документы</button>
+              <button type="button" data-tab="finance">Финансы</button>
+              <button type="button" data-tab="activity">Активность</button>
+            </div>
+            <div id="orderWorkspace" class="order-workspace-body empty-state">
+              Карточка заявки загрузится здесь.
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="loads" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Загрузки</p>
+            <h2>Загрузки, аукционы и привлеченный парк</h2>
+            <p class="panel-copy">Биржа загрузок: внешние заказы, отклики перевозчиков, доступный транспорт, избранные грузы и перенос победителя во внутреннюю заявку.</p>
+          </div>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Маркетплейс заявки</h3>
+              <p>Создание внешнего заказа отдельно от внутреннего реестра.</p>
+            </div>
+            <form id="loadOrderForm" class="stack compact-form">
+              <label>
+                Название загрузки
+                <input id="loadOrderTitle" value="Паллеты Москва-Казань">
+              </label>
+              <label>
+                Контур
+                <select id="loadOrderContour">
+                  <option value="private_network">Закрытая сеть</option>
+                  <option value="public_marketplace">Открытый рынок</option>
+                </select>
+              </label>
+              <label>
+                Режим цены
+                <select id="loadOrderPriceMode">
+                  <option value="fixed">Фиксированная</option>
+                  <option value="auction">Аукцион</option>
+                  <option value="price_offer">Предложение цены</option>
+                </select>
+              </label>
+              <label>
+                Базовая ставка
+                <input id="loadOrderPriceAmount" type="number" min="0" value="82000">
+              </label>
+              <label>
+                Шаг аукциона
+                <input id="loadOrderAuctionStep" type="number" min="0" value="1000">
+              </label>
+              <label>
+                Груз
+                <input id="loadOrderCargoName" value="Паллеты">
+              </label>
+              <label>
+                Вес, кг
+                <input id="loadOrderCargoWeightKg" type="number" min="0" value="7000">
+              </label>
+              <label>
+                Доступно с
+                <input id="loadOrderAvailableFrom" type="datetime-local">
+              </label>
+              <label>
+                Доступно до
+                <input id="loadOrderAvailableTo" type="datetime-local">
+              </label>
+              <label>
+                Загрузка
+                <input id="loadOrderLoadingAddress" value="Москва, склад">
+              </label>
+              <label>
+                Выгрузка
+                <input id="loadOrderUnloadingAddress" value="Казань, терминал">
+              </label>
+              <label>
+                Маскированный контакт
+                <input id="loadOrderContactMasked" value="***1234">
+              </label>
+              <label>
+                Комментарий
+                <input id="loadOrderNotes" value="Публикация в открытый контур">
+              </label>
+              <button type="submit">Создать внешний заказ</button>
+            </form>
+            <div id="loadOrdersTable" class="table-frame bordered-top"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Партнеры и доступный транспорт</h3>
+              <p>Закрытая сеть перевозчиков, открытый рынок и предложения привлеченного транспорта.</p>
+            </div>
+            <form id="loadPartnerForm" class="stack compact-form">
+              <label>
+                Партнер
+                <input id="loadPartnerName" value="ООО Партнер Парк">
+              </label>
+              <label>
+                Контур
+                <select id="loadPartnerContour">
+                  <option value="private_network">Закрытая сеть</option>
+                  <option value="public_marketplace">Открытый рынок</option>
+                </select>
+              </label>
+              <label>
+                Рейтинг
+                <input id="loadPartnerRating" type="number" min="0" max="5" step="0.1" value="4.6">
+              </label>
+              <label>
+                Контакт
+                <input id="loadPartnerContact" value="Диспетчер перевозчика">
+              </label>
+              <label>
+                Маскированный телефон
+                <input id="loadPartnerPhoneMasked" value="***3344">
+              </label>
+              <button type="submit">Добавить партнера</button>
+            </form>
+            <form id="loadOfferForm" class="stack compact-form bordered-top">
+              <label>
+                Партнер
+                <select id="loadOfferPartnerId"></select>
+              </label>
+              <label>
+                Машина
+                <input id="loadOfferVehicle" value="С909СС799">
+              </label>
+              <label>
+                Водитель
+                <input id="loadOfferDriver" value="Иван Нанятый">
+              </label>
+              <label>
+                Город загрузки
+                <input id="loadOfferLoadingCity" value="Москва">
+              </label>
+              <label>
+                Город выгрузки
+                <input id="loadOfferUnloadingCity" value="Казань">
+              </label>
+              <label>
+                Доступно с
+                <input id="loadOfferAvailableFrom" type="datetime-local">
+              </label>
+              <label>
+                Доступно до
+                <input id="loadOfferAvailableTo" type="datetime-local">
+              </label>
+              <label>
+                Ожидаемая ставка
+                <input id="loadOfferAmount" type="number" min="0" value="76000">
+              </label>
+              <label>
+                <input id="loadOfferTrackingAvailable" type="checkbox" checked>
+                Есть GPS доступ
+              </label>
+              <button type="submit">Добавить транспорт</button>
+            </form>
+            <div id="loadPartnersList" class="list-stack bordered-top"></div>
+            <div id="loadOffersTable" class="table-frame bordered-top"></div>
+            <div id="loadWatchedOrders" class="list-stack bordered-top"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Выбор перевозчика</h3>
+              <p>Отклики, короткий список и перенос победителя во внутреннюю заявку.</p>
+            </div>
+            <div id="selectedLoadHeader" class="selected-order-header empty-state">
+              Выберите внешний заказ.
+            </div>
+            <form id="loadResponseForm" class="stack compact-form bordered-top">
+              <label>
+                Партнер
+                <select id="loadResponsePartnerId"></select>
+              </label>
+              <label>
+                Транспорт
+                <select id="loadResponseOfferId"></select>
+              </label>
+              <label>
+                Тип отклика
+                <select id="loadResponseKind">
+                  <option value="response">Отклик</option>
+                  <option value="auction_bid">Ставка аукциона</option>
+                  <option value="price_offer">Предложение цены</option>
+                </select>
+              </label>
+              <label>
+                Ставка
+                <input id="loadResponsePriceAmount" type="number" min="0" value="75000">
+              </label>
+              <label>
+                Комментарий
+                <input id="loadResponseMessage" value="Готовы выйти своим парком">
+              </label>
+              <label>
+                <input id="loadResponseTrackingAvailable" type="checkbox" checked>
+                Есть GPS-доступ
+              </label>
+              <button type="submit">Добавить отклик</button>
+            </form>
+            <div class="form-actions bordered-top">
+              <button id="loadWatchOrderButton" type="button" class="ghost-button">В избранное</button>
+              <button id="loadGeneratePlanButton" type="button" class="ghost-button">Подобрать перевозчика</button>
+              <button id="loadConvertOrderButton" type="button">Перенести в заявки</button>
+            </div>
+            <div id="loadSelectionMeta" class="meta-block bordered-top"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Отклики перевозчиков</h3>
+              <p>Отклики и победитель аукциона.</p>
+            </div>
+            <div id="loadResponsesList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Короткий список</h3>
+              <p>Подбор внешнего перевозчика и привлеченного транспорта.</p>
+            </div>
+            <div id="loadPlansList" class="list-stack"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="reports" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Отчеты</p>
+            <h2>Отчеты и выгрузки</h2>
+            <p class="panel-copy">Операционные отчеты, очередь формирования и выгрузка в табличный формат.</p>
+          </div>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Построение отчета</h3>
+              <p>Онлайн и через очередь.</p>
+            </div>
+            <form id="reportForm" class="stack compact-form">
+              <label>
+                Тип отчета
+                <select id="reportType">
+                  <option value="orders">Заявки</option>
+                  <option value="plan-fact">План-факт</option>
+                  <option value="drivers">Водители</option>
+                  <option value="counterparties">Контрагенты</option>
+                  <option value="logisticians">Логисты</option>
+                  <option value="receivables">Дебиторка</option>
+                </select>
+              </label>
+              <label>
+                Период с
+                <input id="reportFrom" type="date">
+              </label>
+              <label>
+                Период по
+                <input id="reportTo" type="date">
+              </label>
+              <div class="form-actions">
+                <button type="submit">Построить онлайн</button>
+                <button id="queueReportButton" type="button" class="ghost-button">Поставить в очередь</button>
+                <button id="exportReportButton" type="button" class="ghost-button">Скачать XLS</button>
+              </div>
+            </form>
+            <div id="reportJobStatus" class="meta-block"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Результат</h3>
+              <p>Таблица и итоги без сырого файла как основного интерфейса.</p>
+            </div>
+            <div id="reportResult" class="table-frame"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="integrations" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Интеграции</p>
+            <h2>Интеграции и обмен</h2>
+            <p class="panel-copy">Обмен с учетными системами, файловые каналы, отправка сообщений, очередь ошибок и журнал оператора.</p>
+          </div>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Новая система</h3>
+              <p>Учетная система, 1C или файловый обмен.</p>
+            </div>
+            <form id="integrationForm" class="stack compact-form">
+              <label>
+                Код
+                <input id="integrationCode" value="erp-main">
+              </label>
+              <label>
+                Название
+                <input id="integrationName" value="Основная учетная система">
+              </label>
+              <label>
+                Тип
+                <select id="integrationType">
+                  <option value="erp">Учетная система</option>
+                  <option value="1c">1C</option>
+                  <option value="file_api">Файловый обмен</option>
+                </select>
+              </label>
+              <label>
+                Транспорт
+                <select id="integrationTransport">
+                  <option value="api">Обмен данными</option>
+                  <option value="file">Файл</option>
+                </select>
+              </label>
+              <label>
+                Адрес обмена
+                <input id="integrationBaseUrl" value="https://erp.local/api">
+              </label>
+              <label>
+                Авторизация
+                <select id="integrationAuthType">
+                  <option value="token">Ключ доступа</option>
+                  <option value="basic">Логин и пароль</option>
+                  <option value="none">Без авторизации</option>
+                </select>
+              </label>
+              <button type="submit">Создать систему</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Канал отправки</h3>
+              <p>Почта и уведомления для проверок и рабочих сообщений.</p>
+            </div>
+            <form id="integrationProviderForm" class="stack compact-form">
+              <label>
+                Код
+                <input id="integrationProviderCode" value="mail-primary">
+              </label>
+              <label>
+                Название
+                <input id="integrationProviderName" value="Основной почтовый канал">
+              </label>
+              <label>
+                Канал
+                <select id="integrationProviderChannel">
+                  <option value="email">Почта</option>
+                  <option value="push">Всплывающие уведомления</option>
+                </select>
+              </label>
+              <label>
+                Адрес обмена
+                <input id="integrationProviderBaseUrl" value="https://notify.local/api">
+              </label>
+              <label>
+                Авторизация
+                <select id="integrationProviderAuthType">
+                  <option value="token">Ключ доступа</option>
+                  <option value="none">Без авторизации</option>
+                </select>
+              </label>
+              <label>
+                Секрет канала
+                <input id="integrationProviderSecret" type="password" value="change-me" autocomplete="new-password">
+              </label>
+              <button type="submit">Создать канал</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head row-space">
+              <div>
+                <h3>Мониторинг</h3>
+                <p>Ошибки обмена, предупреждения и нагрузка на каналы.</p>
+              </div>
+              <div class="inline-actions">
+                <button id="runImportButton" type="button" class="ghost-button">Импорт заявок</button>
+                <button id="runExportButton" type="button" class="ghost-button">Экспорт статусов</button>
+              </div>
+            </div>
+            <div id="integrationsSummary" class="meta-block"></div>
+            <div id="integrationMonitoring" class="list-stack bordered-top"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Системы</h3>
+              <p>Список подключенных контуров.</p>
+            </div>
+            <div id="integrationSystems" class="table-frame"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Задачи и журнал</h3>
+              <p>Запуск, повтор и история обмена.</p>
+            </div>
+            <div id="integrationTasks" class="table-frame"></div>
+            <div id="integrationLogs" class="table-frame bordered-top"></div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-head">
+            <h3>Сопоставления</h3>
+            <p>Связи внешних и внутренних идентификаторов.</p>
+          </div>
+          <div id="integrationMappings" class="table-frame"></div>
+        </article>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Каналы отправки</h3>
+              <p>Каналы уведомлений и отправок.</p>
+            </div>
+            <div id="integrationDeliveryProviders" class="table-frame"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Попытки отправки</h3>
+              <p>Повторяемые отправки, статусы доставки и ошибки каналов.</p>
+            </div>
+            <div id="integrationDeliveryAttempts" class="table-frame"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+            <h3>Очередь ошибок</h3>
+            <p>Ошибки обмена и отправки с возможностью повтора.</p>
+            </div>
+            <div id="integrationDeadLetters" class="table-frame"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+            <h3>Предупреждения</h3>
+            <p>Сигналы по интеграциям, мониторингу и документам.</p>
+            </div>
+            <div id="integrationAlerts" class="list-stack"></div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-head">
+            <h3>Журнал оператора</h3>
+            <p>Сводный журнал обмена, мониторинга, документов и действий оператора.</p>
+          </div>
+          <div id="integrationOperatorFeed" class="table-frame"></div>
+        </article>
+      </section>
+
+      <section id="communications" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Коммуникации</p>
+            <h2>Сообщения, правила и дайджесты</h2>
+            <p class="panel-copy">Входящие, настройки каналов, чаты по заявкам/водителям/машинам и задачи по правилам.</p>
+          </div>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head row-space">
+              <div>
+                <h3>Входящие</h3>
+                <p>Журнал доставки по браузеру, мобильному приложению, почте и push.</p>
+              </div>
+              <div id="communicationsSummary" class="meta-block"></div>
+            </div>
+            <div id="communicationsInbox" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Задачи по правилам</h3>
+              <p>Назначения по инцидентам, ETA и просроченным точкам.</p>
+            </div>
+            <div id="communicationsTasks" class="table-frame"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Настройки каналов</h3>
+              <p>Матрица каналов и тихие часы для текущего пользователя.</p>
+            </div>
+            <form id="communicationSettingsForm" class="stack compact-form">
+              <label>
+                Тема
+                <select id="communicationSettingsTopic">
+                  <option value="operations_incident">Операционный инцидент</option>
+                  <option value="driver_chat">Чат водителя</option>
+                  <option value="order_chat">Чат заявки</option>
+                  <option value="vehicle_chat">Чат машины</option>
+                  <option value="assistant_digest">Дайджест ассистента</option>
+                </select>
+              </label>
+              <label class="checkbox-row"><input id="communicationBrowserEnabled" type="checkbox" checked> В браузере</label>
+              <label class="checkbox-row"><input id="communicationMobileEnabled" type="checkbox"> Мобильное приложение</label>
+              <label class="checkbox-row"><input id="communicationEmailEnabled" type="checkbox"> Почта</label>
+              <label class="checkbox-row"><input id="communicationPushEnabled" type="checkbox"> Всплывающие уведомления</label>
+              <label class="checkbox-row"><input id="communicationQuietHoursEnabled" type="checkbox"> Тихие часы</label>
+              <div class="inline-grid">
+                <label>
+                  С
+                  <input id="communicationQuietHoursFrom" type="time" value="22:00">
+                </label>
+                <label>
+                  До
+                  <input id="communicationQuietHoursTo" type="time" value="07:00">
+                </label>
+              </div>
+              <button type="submit">Сохранить настройки</button>
+            </form>
+            <div id="communicationsSettings" class="table-frame bordered-top"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Правила уведомлений</h3>
+              <p>Каналы, роли и пороги для событий в рейсах.</p>
+            </div>
+            <form id="communicationRuleForm" class="stack compact-form">
+              <label>
+                Правило
+                <select id="communicationRuleCode">
+                  <option value="route_deviation">Отклонение от маршрута</option>
+                  <option value="missing_coordinates">Нет координат</option>
+                  <option value="long_stop">Долгая стоянка</option>
+                  <option value="forecast_delay">Риск опоздания</option>
+                  <option value="overdue_point">Просрочена точка</option>
+                </select>
+              </label>
+              <label class="checkbox-row"><input id="communicationRuleEnabled" type="checkbox" checked> Включено</label>
+              <label>
+                Каналы
+                <input id="communicationRuleChannels" value="browser,push">
+              </label>
+              <label>
+                Роли
+                <input id="communicationRuleRoles" value="organization_admin,logistician,senior_logistician">
+              </label>
+              <label>
+                Пользователи
+                <input id="communicationRuleUsers" placeholder="usr_1,usr_2">
+              </label>
+              <div class="inline-grid">
+                <label>
+                  Порог задержки, мин
+                  <input id="communicationRuleDelayThreshold" type="number" min="0" value="15">
+                </label>
+                <label>
+                  Допуск просрочки
+                  <input id="communicationRuleOverdueGrace" type="number" min="0" value="15">
+                </label>
+              </div>
+              <button type="submit">Сохранить правило</button>
+            </form>
+            <div id="communicationsRules" class="table-frame bordered-top"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Расписания ассистента</h3>
+              <p>Еженедельные сводки и KPI-дайджесты с ручным запуском.</p>
+            </div>
+            <form id="communicationScheduleForm" class="stack compact-form">
+              <label>
+                Тип
+                <select id="communicationScheduleType">
+                  <option value="weekly_summary">Еженедельная сводка</option>
+                  <option value="kpi_digest">KPI-дайджест</option>
+                </select>
+              </label>
+              <label>
+                Заголовок
+                <input id="communicationScheduleTitle" value="Еженедельная сводка">
+              </label>
+              <label>
+                Получатель
+                <select id="communicationScheduleRecipient"></select>
+              </label>
+              <label>
+                Каналы
+                <input id="communicationScheduleChannels" value="browser,email">
+              </label>
+              <div class="inline-grid">
+                <label>
+                  День недели
+                  <input id="communicationScheduleWeekday" type="number" min="0" max="6" value="1">
+                </label>
+                <label>
+                  Час
+                  <input id="communicationScheduleHour" type="number" min="0" max="23" value="9">
+                </label>
+                <label>
+                  Минута
+                  <input id="communicationScheduleMinute" type="number" min="0" max="59" value="0">
+                </label>
+              </div>
+              <button type="submit">Создать расписание</button>
+            </form>
+            <div id="communicationsSchedules" class="table-frame bordered-top"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Запуски дайджестов</h3>
+              <p>Последние отправленные сводки.</p>
+            </div>
+            <div id="communicationsRuns" class="list-stack"></div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-head">
+            <h3>Диалоги по рейсам</h3>
+            <p>Чаты по заявке, водителю и машине как отдельный рабочий слой.</p>
+          </div>
+          <div class="two-column-grid">
+            <form id="communicationThreadForm" class="stack compact-form">
+              <label>
+                Объект
+                <select id="communicationScopeType">
+                  <option value="order">Заявка</option>
+                  <option value="driver">Водитель</option>
+                  <option value="vehicle">Машина</option>
+                </select>
+              </label>
+              <label>
+                Значение
+                <select id="communicationScopeId"></select>
+              </label>
+              <label>
+                Название чата
+                <input id="communicationThreadTitle" placeholder="Автоматический заголовок">
+              </label>
+              <button type="submit">Открыть чат</button>
+            </form>
+            <div>
+              <div id="communicationsThreadSummary" class="meta-block"></div>
+              <div id="communicationsMessages" class="list-stack bordered-top"></div>
+            </div>
+          </div>
+          <form id="communicationMessageForm" class="stack compact-form bordered-top">
+            <label>
+              Сообщение
+              <textarea id="communicationMessageBody" rows="3" placeholder="Текст сообщения"></textarea>
+            </label>
+            <div class="inline-grid">
+              <label>
+                Имя вложения
+                <input id="communicationAttachmentFilename" placeholder="note.txt">
+              </label>
+              <label>
+                Тип файла
+                <input id="communicationAttachmentType" value="text/plain">
+              </label>
+              <label>
+                Размер, байт
+                <input id="communicationAttachmentSize" type="number" min="1" value="512">
+              </label>
+            </div>
+            <button type="submit">Отправить в чат</button>
+          </form>
+        </article>
+      </section>
+
+      <section id="support" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Поддержка</p>
+            <h2>Диагностика и сопровождаемость</h2>
+            <p class="panel-copy">Рабочее место поддержки: аудит, резервные копии, безопасность входов и служебные события.</p>
+          </div>
+        </div>
+        <div class="three-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Сводка поддержки</h3>
+              <p>Предупреждения, активные входы и ожидающие сбросы пароля.</p>
+            </div>
+            <div id="supportSummary" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Резервные копии</h3>
+              <p>Проверка ядра, заявок, снимка рабочего состояния и файлового хранилища.</p>
+            </div>
+            <div id="supportBackups" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Безопасность</h3>
+              <p>Сессии, ограничения запросов и правила входа от имени пользователя.</p>
+            </div>
+            <div id="supportSecurity" class="list-stack"></div>
+          </article>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Предупреждения</h3>
+              <p>Сигналы по интеграциям, безопасности и резервным копиям.</p>
+            </div>
+            <div id="supportAlerts" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Журнал действий</h3>
+              <p>Последние завершенные операции для разбора обращений.</p>
+            </div>
+            <div id="supportRequestLogs" class="list-stack"></div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-head">
+            <h3>Поиск по аудиту</h3>
+            <p>Фильтр по действию, объекту и пользователю.</p>
+          </div>
+          <form id="supportAuditForm" class="stack compact-form">
+            <div class="inline-grid">
+              <label>
+                Действие
+                <input id="supportAuditAction" placeholder="report.job_failed">
+              </label>
+              <label>
+                Тип объекта
+                <input id="supportAuditEntityType" placeholder="report_job">
+              </label>
+              <label>
+                ID объекта
+                <input id="supportAuditEntityId" placeholder="rjob_...">
+              </label>
+              <label>
+                Пользователь
+                <input id="supportAuditActorUserId" placeholder="usr_...">
+              </label>
+            </div>
+            <button type="submit">Применить фильтр</button>
+          </form>
+          <div id="supportAuditResults" class="list-stack bordered-top"></div>
+        </article>
+      </section>
+
+      <section id="activity" class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Активность</p>
+            <h2>Уведомления и аудит</h2>
+            <p class="panel-copy">Контур руководителя и администратора без погружения в служебный журнал.</p>
+          </div>
+        </div>
+        <div class="two-column-grid">
+          <article class="card">
+            <div class="card-head">
+              <h3>Уведомления</h3>
+              <p>Прочитанные, непрочитанные и оперативные сигналы.</p>
+            </div>
+            <div id="notificationsList" class="list-stack"></div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <h3>Аудит</h3>
+              <p>История ключевых действий в организации.</p>
+            </div>
+            <div id="auditLogList" class="list-stack"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="api-log" class="panel api-panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Помощь</p>
+            <h2>Журнал действий</h2>
+            <p class="panel-copy">Вспомогательный журнал для разбора ошибок и обращений в поддержку.</p>
+          </div>
+        </div>
+        <pre id="apiLog" class="status-log"></pre>
+      </section>
+    </main>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

@@ -1,0 +1,138 @@
+{
+  "name": "@liner31/crm-desktop",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Installed desktop app for Liner31 CRM logistics workflows.",
+  "productName": "Liner31 CRM",
+  "author": "Liner31 CRM Study Project",
+  "type": "module",
+  "main": "main/bootstrap.cjs",
+  "scripts": {
+    "icons": "node ../../tools/generate-desktop-icons.mjs",
+    "dev": "electron .",
+    "start": "electron .",
+    "pack": "npm run icons && electron-builder --dir",
+    "dist": "npm run icons && electron-builder --publish never",
+    "dist:win": "npm run icons && electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "npm run icons && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg zip --universal --publish never",
+    "dist:all": "npm run dist:win && npm run dist:mac"
+  },
+  "build": {
+    "appId": "ru.liner31.crm",
+    "productName": "Liner31 CRM",
+    "copyright": "Copyright © 2026 Liner31 CRM Study Project",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main/**/*",
+      "renderer/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../package.json",
+        "to": "runtime/package.json"
+      },
+      {
+        "from": "../../apps/api/src",
+        "to": "runtime/apps/api/src",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../../apps/web/server.ts",
+        "to": "runtime/apps/web/server.ts"
+      },
+      {
+        "from": "../../apps/web/public",
+        "to": "runtime/apps/web/public",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../../packages/shared/src",
+        "to": "runtime/packages/shared/src",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.business",
+      "identity": "-",
+      "gatekeeperAssess": false,
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "Liner31 CRM ${version}",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Liner31 CRM",
+      "uninstallDisplayName": "Liner31 CRM"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://updates.example.invalid/liner31-crm/"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "42.0.1",
+    "electron-builder": "^26.8.1"
+  },
+  "dependencies": {
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.3"
+  }
+}

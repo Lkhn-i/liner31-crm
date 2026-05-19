@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Лайнер CRM</title>
+    <link rel="stylesheet" href="./connect.css">
+  </head>
+  <body>
+    <main class="shell single-shell">
+      <section class="connect-panel startup-panel" aria-labelledby="connect-title">
+        <div class="brand-row">
+          <div class="brand-mark" aria-hidden="true">L31</div>
+          <div>
+            <p class="eyebrow">Лайнер CRM</p>
+            <h1 id="connect-title">Открываем рабочий кабинет</h1>
+          </div>
+        </div>
+
+        <p class="startup-copy">
+          Приложение запускает кабинет на этом компьютере. После запуска откроется обычный экран входа или регистрации.
+        </p>
+
+        <div id="status" class="status pending" role="status" aria-live="polite">
+          Запускаем кабинет...
+        </div>
+
+        <div class="actions startup-actions">
+          <button id="open-button" class="primary" type="button">Открыть кабинет</button>
+          <button id="offline-button" class="secondary" type="button">Сохраненные данные</button>
+          <button id="updates-button" class="ghost" type="button">Проверить обновления</button>
+          <button id="clear-session-button" class="ghost danger" type="button">Выйти из аккаунта</button>
+        </div>
+      </section>
+    </main>
+    <script src="./connect.js" defer></script>
+  </body>
+</html>

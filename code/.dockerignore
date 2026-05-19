@@ -1,0 +1,13 @@
+node_modules/
+apps/desktop/dist/
+dist/
+coverage/
+var/
+.liner31-crm-data/
+.cargorun-data/
+.env
+.env.*
+!.env.example
+!infra/local-server/.env.example
+*.log
+.DS_Store

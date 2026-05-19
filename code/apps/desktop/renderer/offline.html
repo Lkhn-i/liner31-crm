@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Лайнер CRM: сохраненные данные</title>
+    <link rel="stylesheet" href="./connect.css">
+    <link rel="stylesheet" href="./offline.css">
+  </head>
+  <body>
+    <main class="offline-shell">
+      <header class="offline-header">
+        <div>
+          <p class="eyebrow">Liner31 CRM</p>
+          <h1>Сохраненные данные</h1>
+        </div>
+        <div class="actions">
+          <button id="back-button" class="ghost" type="button">К кабинету</button>
+          <button id="refresh-cache-button" class="secondary" type="button">Обновить данные</button>
+        </div>
+      </header>
+
+      <section id="offline-status" class="status pending" role="status" aria-live="polite">
+        Загружаем сохраненные данные...
+      </section>
+
+      <section class="offline-grid">
+        <article class="offline-card">
+          <h2>Справочники</h2>
+          <dl id="master-data-counts" class="metric-list"></dl>
+        </article>
+
+        <article class="offline-card">
+          <h2>Документы</h2>
+          <dl id="document-counts" class="metric-list"></dl>
+        </article>
+      </section>
+
+      <section class="offline-card">
+        <h2>Последние заявки</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Номер</th>
+                <th>Клиент</th>
+                <th>Статус</th>
+                <th>Маршрут</th>
+              </tr>
+            </thead>
+            <tbody id="orders-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="offline-card">
+        <h2>Документы по заявкам</h2>
+        <div id="documents-list" class="documents-list"></div>
+      </section>
+    </main>
+    <script src="./offline.js" defer></script>
+  </body>
+</html>

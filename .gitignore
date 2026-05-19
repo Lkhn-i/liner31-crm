@@ -1,0 +1,23 @@
+.DS_Store
+
+# GitHub export hygiene
+.playwright-cli/
+artifacts/
+research/raw/
+research/sources/
+research/real_access/
+code/node_modules/
+code/apps/*/dist/
+code/var/
+code/.liner31-crm-data/
+code/.cargorun-data/
+*.dmg
+*.exe
+*.zip
+*.dump
+*.rdb
+*.tar
+.playwright-cli/
+artifacts/playwright-cli/
+node_modules/
+*.log
