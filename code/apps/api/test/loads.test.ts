@@ -27,6 +27,10 @@ test("loads store keeps marketplace lifecycle separate from converted TMS order"
     type: "carrier",
     contactPhone: "+79990001234"
   });
+  const customer = master.createCounterparty(actor, {
+    name: uniqueValue("ООО Грузовладелец"),
+    type: "customer"
+  });
   const partner = loads.createPartnerOrganization(actor, {
     counterpartyId: carrier.id,
     rating: 4.8,
@@ -47,7 +51,7 @@ test("loads store keeps marketplace lifecycle separate from converted TMS order"
     contour: "public_marketplace",
     priceMode: "auction",
     priceAmount: 82000,
-    cargoOwnerId: carrier.id,
+    cargoOwnerId: customer.id,
     cargo: { name: "Бытовая техника", weightKg: 7000 },
     availableFrom: "2026-10-01T06:00:00Z",
     availableTo: "2026-10-01T20:00:00Z",
@@ -88,9 +92,60 @@ test("loads store keeps marketplace lifecycle separate from converted TMS order"
   assert.equal(converted.order.order.status, "converted");
   assert.equal(converted.order.order.convertedOrderId, converted.internalOrder.order.id);
   assert.equal(converted.internalOrder.order.status, "draft");
+  assert.equal(converted.internalOrder.order.carrierCounterpartyId, carrier.id);
   assert.equal(internal.points.length, 2);
   assert.equal(loads.listWatchedOrders(actor).length, 1);
   assert.equal(loads.listOrders(actor).length, 1);
+});
+
+test("loads partners are explicit carrier counterparty profiles and dedupe by card", () => {
+  const { master, loads, actor } = setupLocal();
+  const carrier = master.createCounterparty(actor, {
+    name: uniqueValue("ООО Партнерская Карточка"),
+    type: "carrier"
+  });
+
+  const first = loads.createPartnerOrganization(actor, {
+    counterpartyId: carrier.id,
+    rating: 4.1,
+    completedTrips: 5
+  });
+  const second = loads.createPartnerOrganization(actor, {
+    counterpartyId: carrier.id,
+    rating: 4.9,
+    delayedTrips: 1
+  });
+  const byName = loads.createPartnerOrganization(actor, {
+    name: uniqueValue("ООО Новый Перевозчик из Loads"),
+    rating: 4.2
+  });
+
+  assert.equal(first.id, second.id);
+  assert.equal(second.rating, 4.9);
+  assert.equal(loads.listPartnerOrganizations(actor).filter((partner) => partner.counterpartyId === carrier.id).length, 1);
+  assert.equal(master.getCounterparty(actor, byName.counterpartyId!)?.type, "carrier");
+});
+
+test("blocked carrier cannot be selected or converted from loads", () => {
+  const { master, loads, actor } = setupLocal();
+  const carrier = master.createCounterparty(actor, { name: uniqueValue("ООО Заблокированный Перевозчик"), type: "carrier" });
+  const customer = master.createCounterparty(actor, { name: uniqueValue("ООО Клиент"), type: "customer" });
+  const partner = loads.createPartnerOrganization(actor, { counterpartyId: carrier.id });
+  const order = loads.createOrder(actor, {
+    title: "Перевозка с проверкой блокировки",
+    cargoOwnerId: customer.id,
+    points: [
+      { type: "loading", addressText: "Москва" },
+      { type: "unloading", addressText: "Тверь" }
+    ]
+  });
+
+  master.blockCarrier(actor, carrier.id, { code: "quality_incidents", comment: "Критичный инцидент качества" });
+
+  assert.throws(() => loads.createResponse(actor, order.order.id, {
+    partnerOrganizationId: partner.id,
+    priceAmount: 10000
+  }), /Carrier is blocked/);
 });
 
 test("loads HTTP routes support marketplace flow and enforce permissions", async (t) => {
@@ -131,6 +186,7 @@ test("loads HTTP routes support marketplace flow and enforce permissions", async
       rating: 4.5
     }
   });
+  assert.equal(Boolean(partner.data.counterpartyId), true);
   const offer = await httpRequest(base, "/api/v1/loads/offers", {
     method: "POST",
     token,
@@ -212,11 +268,12 @@ test("loads HTTP routes support marketplace flow and enforce permissions", async
     expectedStatus: 403
   });
 
-  assert.equal(version.data.stage, "stage_32_public_api_contract");
+  assert.equal(version.data.stage, "stage_36_fns_registry_desktop_packaging");
   assert.equal(watched.data.orderId, order.data.order.id);
   assert.equal(selectedResponse.data.order.status, "carrier_selected");
   assert.equal(selectedPlan.data.status, "selected");
   assert.equal(converted.data.order.order.status, "converted");
+  assert.equal(converted.data.internalOrder.order.carrierCounterpartyId, partner.data.counterpartyId);
   assert.equal(details.data.responses.length, 1);
   assert.equal(watchedList.data.data.length >= 1, true);
   assert.equal(driverDenied.data.error.code, "FORBIDDEN");

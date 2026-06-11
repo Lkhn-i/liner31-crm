@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, resolve } from "node:path";
+import { dirname, extname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   InMemorySessionStore,
   ProxyBodyTooLargeError,
   clearCookie,
+  contentTypeForPath,
   parseCookies,
   readRequestBody,
   resolveBodyLimitBytes,
@@ -26,19 +28,14 @@ const port = Number(process.env.CARGORUN_WEB_PORT ?? 4200);
 const runtimeProfile = resolveRuntimeProfile();
 const host = process.env.CARGORUN_WEB_BIND_HOST ?? process.env.CARGORUN_BIND_HOST ?? defaultBindHostForProfile(runtimeProfile);
 const apiBase = resolveClientApiBase(process.env, runtimeProfile);
-const publicDir = resolve(process.cwd(), "apps/web/public");
+const serverDir = dirname(fileURLToPath(import.meta.url));
+const publicDir = resolve(serverDir, "public");
 const indexPath = resolve(publicDir, "index.html");
 const maxProxyBodyBytes = resolveBodyLimitBytes(process.env);
 const secureCookies = process.env.CARGORUN_SECURE_COOKIES === "true";
 const sessionCookieName = "liner31_crm_web_session";
 const sessionStore = new InMemorySessionStore<WebShellSession>();
-
-const contentTypes: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8"
-};
+const shellSecurity = { allowYandexMaps: true };
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -56,21 +53,21 @@ const server = createServer(async (request, response) => {
   const requestedPath = url.pathname === "/" ? "/index.html" : url.pathname;
   const filePath = resolvePublicPath(publicDir, requestedPath);
   if (!filePath) {
-    writeResponse(response, 404, "Not found");
+    writeResponse(response, 404, "Страница не найдена.", "text/plain; charset=utf-8", { security: shellSecurity });
     return;
   }
 
   try {
     const content = await readFile(filePath);
-    writeResponse(response, 200, content, contentTypes[extname(filePath)] ?? "application/octet-stream");
+    writeResponse(response, 200, content, contentTypeForPath(filePath), { security: shellSecurity });
   } catch {
     if (extname(requestedPath)) {
-      writeResponse(response, 404, "Not found");
+      writeResponse(response, 404, "Файл не найден.", "text/plain; charset=utf-8", { security: shellSecurity });
       return;
     }
 
     const index = await readFile(indexPath);
-    writeResponse(response, 200, index, "text/html; charset=utf-8");
+    writeResponse(response, 200, index, "text/html; charset=utf-8", { security: shellSecurity });
   }
 });
 
@@ -95,6 +92,11 @@ async function handleApi(request: IncomingMessage, response: ServerResponse, url
       return;
     }
 
+    if (url.pathname === "/api/v1/maps/config" && request.method === "GET") {
+      handleMapsConfig(response);
+      return;
+    }
+
     await proxyApi(request, response, url);
   } catch (error) {
     if (error instanceof ProxyBodyTooLargeError) {
@@ -108,12 +110,31 @@ async function handleApi(request: IncomingMessage, response: ServerResponse, url
     }
 
     writeJson(response, 502, {
-      error: {
-        code: "API_PROXY_FAILED",
-        message: error instanceof Error ? error.message : "API proxy request failed"
-      }
-    });
+        error: {
+          code: "API_PROXY_FAILED",
+          message: error instanceof Error && error.message ? error.message : "Не удалось связаться с сервером приложения."
+        }
+      });
   }
+}
+
+function handleMapsConfig(response: ServerResponse) {
+  const apiKey = (
+    process.env.CARGORUN_YANDEX_MAPS_BROWSER_KEY ??
+    process.env.CARGORUN_YANDEX_MAPS_API_KEY ??
+    process.env.YANDEX_MAPS_BROWSER_KEY ??
+    process.env.YANDEX_MAPS_API_KEY ??
+    ""
+  ).trim();
+  const scriptUrl = (process.env.CARGORUN_YANDEX_MAPS_SCRIPT_URL ?? "https://api-maps.yandex.ru/v3/").trim();
+  writeJson(response, 200, {
+    provider: "yandex_maps",
+    enabled: Boolean(apiKey),
+    apiKey,
+    lang: process.env.CARGORUN_YANDEX_MAPS_LANG ?? "ru_RU",
+    scriptUrl,
+    csp: true
+  });
 }
 
 async function handleSessionBootstrap(request: IncomingMessage, response: ServerResponse, url: URL) {

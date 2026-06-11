@@ -80,25 +80,6 @@ export function compactText(...values) {
   return values.filter(Boolean).join(" ").trim() || "—";
 }
 
-export function sanitizeLogPayload(payload) {
-  if (Array.isArray(payload)) return payload.map(sanitizeLogPayload);
-  if (!payload || typeof payload !== "object") {
-    if (typeof payload === "string" && payload.length > 240) return `${payload.slice(0, 240)}…`;
-    return payload;
-  }
-
-  return Object.fromEntries(Object.entries(payload).map(([key, value]) => {
-    if (typeof value === "string" && value.length > 240) return [key, `${value.slice(0, 240)}…`];
-    if (key === "base64" && typeof value === "string") return [key, `${value.slice(0, 60)}…`];
-    return [key, sanitizeLogPayload(value)];
-  }));
-}
-
-export function normalizeError(error) {
-  if (error instanceof Error) return { message: error.message, status: error.status, payload: error.payload };
-  return { message: String(error) };
-}
-
 export function parseCsvList(value) {
   return String(value || "")
     .split(",")

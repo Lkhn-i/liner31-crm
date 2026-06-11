@@ -28,7 +28,7 @@ function setupLocal() {
   return { core, master, tms, routing, documents, integrations, adminPlatform, actor };
 }
 
-test("admin platform manages modules, schemas, service users and platform billing", async () => {
+test("admin platform manages modules, schemas and service users without subscription gates", async () => {
   const context = setupLocal();
   const { actor, adminPlatform, tms, routing, documents, integrations } = context;
 
@@ -97,45 +97,24 @@ test("admin platform manages modules, schemas, service users and platform billin
   assert.equal(rotated.credentials.password.length > 10, true);
   assert.equal(disabled.serviceUser.status, "disabled");
 
-  const account = adminPlatform.updateBillingAccount(actor, {
-    edition: "school",
-    licenseStatus: "active",
-    seatsIncluded: 10
-  });
-  const document = adminPlatform.createBillingDocument(actor, {
-    amount: 12000,
-    currency: "rub",
-    periodFrom: "2026-06-01T00:00:00Z",
-    periodTo: "2026-06-30T23:59:59Z"
-  });
-  adminPlatform.createBillingPayment(actor, {
-    documentId: document.id,
-    amount: 7000,
-    currency: "rub"
-  });
-  adminPlatform.createBillingWriteOff(actor, {
-    documentId: document.id,
-    amount: 5000,
-    currency: "rub",
-    reason: "Школьная скидка"
-  });
-  const billing = adminPlatform.getWorkspace(actor);
-
-  assert.equal(account.edition, "school");
-  assert.equal(billing.billingDocuments[0].status, "paid");
-  assert.equal(billing.billingSummary.outstandingAmount, 0);
-
   adminPlatform.updateModule(actor, "integrations", {
     enabled: true,
     minimumEdition: "pro",
     earlyAccessEnabled: false
   });
-  const blocked = adminPlatform.checkPermission(actor, "integrations.manage");
+  const allowedWithoutEdition = adminPlatform.checkPermission(actor, "integrations.manage");
+  adminPlatform.updateModule(actor, "integrations", { enabled: false });
+  const moduleDisabled = adminPlatform.checkPermission(actor, "integrations.manage");
   adminPlatform.updateModule(actor, "integrations", { earlyAccessEnabled: true });
+  const stillDisabled = adminPlatform.checkPermission(actor, "integrations.manage");
+  adminPlatform.updateModule(actor, "integrations", { enabled: true });
   const allowed = adminPlatform.checkPermission(actor, "integrations.manage");
 
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.code, "MODULE_EDITION_BLOCKED");
+  assert.equal(allowedWithoutEdition.ok, true);
+  assert.equal(moduleDisabled.ok, false);
+  assert.equal(moduleDisabled.code, "MODULE_DISABLED");
+  assert.equal(stillDisabled.ok, false);
+  assert.equal(stillDisabled.code, "MODULE_DISABLED");
   assert.equal(allowed.ok, true);
 });
 
@@ -203,7 +182,7 @@ test("admin platform HTTP routes guard modules and apply dynamic form requiremen
     body: { required: false }
   });
 
-  assert.equal(version.data.stage, "stage_32_public_api_contract");
+  assert.equal(version.data.stage, "stage_36_fns_registry_desktop_packaging");
   assert.equal(workspace.data.modules.length > 0, true);
   assert.equal(disabledModule.data.module.enabled, false);
   assert.equal(communicationsDenied.data.error.code, "MODULE_DISABLED");

@@ -87,6 +87,7 @@ export class LoadsStore {
     if (!pointsInput.some((point) => point.type === "unloading")) {
       throw new LoadsError("LOAD_ORDER_UNLOADING_POINT_REQUIRED", "At least one unloading point is required");
     }
+    if (input.cargoOwnerId) this.assertCargoOwnerCounterparty(actor, input.cargoOwnerId);
     const currency = normalizeCurrency(input.priceCurrency ?? "RUB");
     const at = nowIso();
     const order: LoadOrder = {
@@ -153,11 +154,21 @@ export class LoadsStore {
   }
 
   createPartnerOrganization(actor: Actor, input: CreatePartnerOrganizationInput) {
-    const linkedCounterparty = input.counterpartyId
-      ? this.masterData.listCounterparties(actor, true).find((item) => item.id === input.counterpartyId)
-      : null;
-    if (input.counterpartyId && !linkedCounterparty) {
-      throw new LoadsError("PARTNER_COUNTERPARTY_NOT_FOUND", "Counterparty for partner organization not found", 404);
+    const linkedCounterparty = this.resolveCarrierCounterpartyForPartner(actor, input);
+    const existing = linkedCounterparty ? this.findPartnerByCounterparty(actor, linkedCounterparty.id) : null;
+    if (existing) {
+      const at = nowIso();
+      existing.name = linkedCounterparty.name;
+      existing.contour = input.contour ?? existing.contour;
+      existing.status = input.status ?? existing.status;
+      existing.contactName = input.contactName?.trim() || linkedCounterparty.contactName || existing.contactName;
+      existing.contactPhoneMasked = input.contactPhoneMasked?.trim() || maskPhone(linkedCounterparty.contactPhone) || existing.contactPhoneMasked;
+      existing.inviteEmail = input.inviteEmail?.trim() || existing.inviteEmail;
+      existing.rating = input.rating === undefined ? existing.rating : clampRating(input.rating);
+      existing.completedTrips = input.completedTrips === undefined ? existing.completedTrips : asCount(input.completedTrips);
+      existing.delayedTrips = input.delayedTrips === undefined ? existing.delayedTrips : asCount(input.delayedTrips);
+      existing.updatedAt = at;
+      return clone(existing);
     }
     const name = linkedCounterparty?.name || input.name?.trim();
     if (!name) throw new LoadsError("PARTNER_NAME_REQUIRED", "name is required");
@@ -192,6 +203,7 @@ export class LoadsStore {
 
   createTransportOffer(actor: Actor, input: CreateAvailableTransportOfferInput) {
     const partner = input.partnerOrganizationId ? this.requirePartner(actor, input.partnerOrganizationId) : null;
+    if (partner) this.assertPartnerSelectable(actor, partner);
     if (!input.vehiclePlateNumber?.trim() && !input.driverName?.trim() && !partner) {
       throw new LoadsError("TRANSPORT_OFFER_EMPTY", "Transport offer must include partner organization, vehicle or driver");
     }
@@ -231,6 +243,7 @@ export class LoadsStore {
   createResponse(actor: Actor, orderId: string, input: CreateCarrierResponseInput) {
     const order = this.requireOrder(actor, orderId);
     const partner = input.partnerOrganizationId ? this.requirePartner(actor, input.partnerOrganizationId) : null;
+    if (partner) this.assertPartnerSelectable(actor, partner);
     const offer = input.availableTransportOfferId ? this.requireTransportOffer(actor, input.availableTransportOfferId) : null;
     const priceAmount = roundMoney(assertPositiveAmount(input.priceAmount, "priceAmount"));
     const carrierName = partner?.name || input.carrierName?.trim() || offerDriverLabel(offer);
@@ -269,6 +282,8 @@ export class LoadsStore {
     const order = this.requireOrder(actor, orderId);
     const response = this.requireResponse(actor, responseId);
     if (response.orderId !== order.id) throw new LoadsError("LOAD_RESPONSE_ORDER_MISMATCH", "Response does not belong to this load order", 409);
+    const selectedPartner = response.partnerOrganizationId ? this.requirePartner(actor, response.partnerOrganizationId) : null;
+    if (selectedPartner) this.assertPartnerSelectable(actor, selectedPartner);
     const at = nowIso();
     for (const item of this.responses.values()) {
       if (item.organizationId !== actor.organization.id || item.orderId !== order.id || item.id === response.id) continue;
@@ -371,6 +386,8 @@ export class LoadsStore {
     const candidateType = input.candidateType;
     const candidate = plan.candidates.find((item) => item.candidateId === candidateId && (!candidateType || item.candidateType === candidateType));
     if (!candidate) throw new LoadsError("SELECTION_CANDIDATE_NOT_FOUND", "Selection candidate not found", 404);
+    const selectedPartner = candidate.partnerOrganizationId ? this.requirePartner(actor, candidate.partnerOrganizationId) : null;
+    if (selectedPartner) this.assertPartnerSelectable(actor, selectedPartner);
     plan.selectedCandidateId = candidate.candidateId;
     plan.selectedCandidateType = candidate.candidateType;
     plan.selectedPartnerOrganizationId = candidate.partnerOrganizationId;
@@ -410,10 +427,12 @@ export class LoadsStore {
     if (!order.selectedResponseId && !order.selectedOfferId && !selectedPlan) {
       throw new LoadsError("LOAD_ORDER_SELECTION_REQUIRED", "Select a carrier response or transport offer before conversion");
     }
+    const carrierCounterpartyId = this.resolveSelectedCarrierCounterpartyId(actor, order, selectedPlan);
     const internalInput: CreateOrderInput = {
       number: input.number?.trim() || undefined,
       source: "api",
       customerId: order.cargoOwnerId,
+      carrierCounterpartyId,
       responsibleUserId: input.responsibleUserId || actor.user.id,
       plannedStartAt: order.availableFrom,
       plannedEndAt: order.availableTo,
@@ -506,6 +525,75 @@ export class LoadsStore {
   private lookupCargoOwnerName(actor: Actor, cargoOwnerId?: string) {
     if (!cargoOwnerId) return undefined;
     return this.masterData.listCounterparties(actor, true).find((item) => item.id === cargoOwnerId)?.name;
+  }
+
+  private assertCargoOwnerCounterparty(actor: Actor, counterpartyId: string) {
+    const counterparty = this.masterData.getCounterparty(actor, counterpartyId, true);
+    if (!counterparty) throw new LoadsError("LOAD_CARGO_OWNER_NOT_FOUND", "Cargo owner counterparty not found", 404);
+    if (counterparty.status === "archived") throw new LoadsError("LOAD_CARGO_OWNER_ARCHIVED", "Archived counterparty cannot own load order", 409);
+    if (counterparty.type === "carrier") throw new LoadsError("LOAD_CARGO_OWNER_TYPE_INVALID", "Cargo owner cannot be a carrier-only counterparty", 409);
+  }
+
+  private resolveCarrierCounterpartyForPartner(actor: Actor, input: CreatePartnerOrganizationInput) {
+    if (input.counterpartyId) {
+      const counterparty = this.masterData.getCounterparty(actor, input.counterpartyId, true);
+      if (!counterparty) throw new LoadsError("PARTNER_COUNTERPARTY_NOT_FOUND", "Counterparty for partner organization not found", 404);
+      if (counterparty.status === "archived") throw new LoadsError("PARTNER_COUNTERPARTY_ARCHIVED", "Archived carrier counterparty cannot be linked", 409);
+      if (counterparty.type !== "carrier") throw new LoadsError("PARTNER_COUNTERPARTY_TYPE_INVALID", "Partner counterparty must have carrier type", 409);
+      return counterparty;
+    }
+
+    const name = input.name?.trim();
+    if (!name) return null;
+    const existing = this.masterData.listCounterparties(actor, true).find((counterparty) =>
+      counterparty.type === "carrier" &&
+      counterparty.status !== "archived" &&
+      normalizeText(counterparty.name) === normalizeText(name)
+    );
+    if (existing) return existing;
+    return this.masterData.createCounterparty(actor, {
+      name,
+      type: "carrier",
+      contactName: input.contactName?.trim() || undefined
+    });
+  }
+
+  private findPartnerByCounterparty(actor: Actor, counterpartyId: string) {
+    return [...this.partnerOrganizations.values()].find((partner) =>
+      partner.organizationId === actor.organization.id &&
+      partner.counterpartyId === counterpartyId
+    );
+  }
+
+  private assertPartnerSelectable(actor: Actor, partner: PartnerOrganization) {
+    if (partner.status === "blocked") throw new LoadsError("PARTNER_BLOCKED", "Partner organization is blocked", 409);
+    if (!partner.counterpartyId) return;
+    const counterparty = this.masterData.getCounterparty(actor, partner.counterpartyId, true);
+    if (!counterparty) throw new LoadsError("PARTNER_COUNTERPARTY_NOT_FOUND", "Carrier counterparty not found", 404);
+    if (counterparty.status === "archived") throw new LoadsError("PARTNER_COUNTERPARTY_ARCHIVED", "Archived carrier cannot be selected", 409);
+    if (counterparty.status === "blocked" || this.masterData.listActiveCarrierBlockReasons(actor, counterparty.id).length > 0) {
+      throw new LoadsError("PARTNER_CARRIER_BLOCKED", "Carrier is blocked and cannot be selected", 409);
+    }
+  }
+
+  private resolveSelectedCarrierCounterpartyId(actor: Actor, order: LoadOrder, selectedPlan: ForwardingSelectionPlan | null) {
+    const partnerId = selectedPlan?.selectedPartnerOrganizationId ?? order.selectedPartnerOrganizationId ?? this.resolveSelectedPartnerId(order);
+    if (!partnerId) return undefined;
+    const partner = this.requirePartner(actor, partnerId);
+    this.assertPartnerSelectable(actor, partner);
+    return partner.counterpartyId;
+  }
+
+  private resolveSelectedPartnerId(order: LoadOrder) {
+    if (order.selectedResponseId) {
+      const response = this.responses.get(order.selectedResponseId);
+      if (response?.partnerOrganizationId) return response.partnerOrganizationId;
+    }
+    if (order.selectedOfferId) {
+      const offer = this.transportOffers.get(order.selectedOfferId);
+      if (offer?.partnerOrganizationId) return offer.partnerOrganizationId;
+    }
+    return undefined;
   }
 
   private requireOrder(actor: Actor, orderId: string) {

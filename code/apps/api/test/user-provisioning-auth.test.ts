@@ -111,6 +111,16 @@ test("manager can create ordinary employees, receives issued credentials, and ca
   assert.equal("passwordHash" in createdDriver.data.user, false);
   assert.equal(Object.values(createdDriver.data.user).includes("driver-demo-123"), false);
 
+  const blockedPatch = await httpRequest(base, `/api/v1/users/${createdDriver.data.user.id}`, {
+    method: "PATCH",
+    token: adminLogin.data.accessToken,
+    expectedStatus: 403,
+    body: {
+      roleCodes: ["system_admin"]
+    }
+  });
+  assert.match(blockedPatch.data.error.message, /Cannot assign requested roles: system_admin/);
+
   for (const roleCode of ["organization_admin", "system_admin", "support", "integration_user"] as const) {
     const blockedUser = await httpRequest(base, "/api/v1/users", {
       method: "POST",
@@ -156,8 +166,139 @@ test("manager can create ordinary employees, receives issued credentials, and ca
         roleCodes: ["driver"]
       }
     });
-    assert.match(blocked.data.error.message, /Missing permission: users.create/);
+    assert.equal(blocked.data.error.code, "FORBIDDEN");
+    assert.equal(blocked.data.error.message, "Недостаточно прав для этого действия.");
   }
+});
+
+test("organization admin can create custom positions and assign their permissions", async (t) => {
+  const server = createServer((request, response) => {
+    routeRequest({
+      env: "test",
+      runtimeProfile: "local-dev",
+      serviceName: "api-test",
+      host: "127.0.0.1",
+      port: 0,
+      publicBaseUrl: "http://127.0.0.1:4100",
+      webOrigin: "http://localhost:4200",
+      allowedOrigins: ["http://localhost:4200"],
+      allowedHosts: ["127.0.0.1", "localhost"],
+      metricsEnabled: false
+    }, request, response).catch((error) => {
+      response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: { code: "TEST_ERROR", message: error instanceof Error ? error.message : String(error) } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const adminLogin = await httpRequest(base, "/api/v1/auth/login", {
+    method: "POST",
+    body: {
+      email: "admin@demo.local",
+      password: "demo-admin-123"
+    }
+  });
+
+  const permissionsPayload = await httpRequest(base, "/api/v1/permissions", {
+    token: adminLogin.data.accessToken
+  });
+  assert.equal(permissionsPayload.data.data.includes("finance.read"), true);
+  assert.equal(permissionsPayload.data.blocks.some((block: { key: string }) => block.key === "finance"), true);
+
+  const roleResponse = await httpRequest(base, "/api/v1/roles", {
+    method: "POST",
+    token: adminLogin.data.accessToken,
+    expectedStatus: 201,
+    body: {
+      name: "Помощник бухгалтера",
+      description: "Готовит документы и отчёты без доступа к платежам.",
+      permissions: ["finance.read", "documents.read", "reports.read"]
+    }
+  });
+  const customRole = roleResponse.data.data;
+  assert.equal(customRole.kind, "custom");
+  assert.equal(customRole.status, "active");
+  assert.match(customRole.code, /^custom_/);
+  assert.deepEqual(customRole.permissions, ["documents.read", "finance.read", "reports.read"]);
+
+  const employeePassword = "custom-role-demo-123";
+  const employeeEmail = `assistant.accountant.${suffix}@demo.local`;
+  const createdEmployee = await httpRequest(base, "/api/v1/users", {
+    method: "POST",
+    token: adminLogin.data.accessToken,
+    expectedStatus: 201,
+    body: {
+      email: employeeEmail,
+      fullName: "Assistant Accountant",
+      password: employeePassword,
+      roleCodes: [customRole.code]
+    }
+  });
+  assert.deepEqual(createdEmployee.data.user.roleCodes, [customRole.code]);
+
+  const firstLogin = await httpRequest(base, "/api/v1/auth/login", {
+    method: "POST",
+    body: {
+      email: employeeEmail,
+      password: employeePassword
+    }
+  });
+  assert.equal(firstLogin.data.permissions.includes("finance.read"), true);
+  assert.equal(firstLogin.data.permissions.includes("documents.read"), true);
+  assert.equal(firstLogin.data.permissions.includes("finance.manage_payments"), false);
+
+  const updatedRole = await httpRequest(base, `/api/v1/roles/${customRole.code}`, {
+    method: "PATCH",
+    token: adminLogin.data.accessToken,
+    body: {
+      permissions: ["finance.read", "finance.export", "documents.read", "reports.read"]
+    }
+  });
+  assert.equal(updatedRole.data.data.permissions.includes("finance.export"), true);
+
+  const secondLogin = await httpRequest(base, "/api/v1/auth/login", {
+    method: "POST",
+    body: {
+      email: employeeEmail,
+      password: employeePassword
+    }
+  });
+  assert.equal(secondLogin.data.permissions.includes("finance.export"), true);
+
+  const managerPassword = "custom-role-manager-123";
+  const managerEmail = `custom.manager.${suffix}@demo.local`;
+  await httpRequest(base, "/api/v1/users", {
+    method: "POST",
+    token: adminLogin.data.accessToken,
+    expectedStatus: 201,
+    body: {
+      email: managerEmail,
+      fullName: "Custom Role Manager",
+      password: managerPassword,
+      roleCodes: ["manager"]
+    }
+  });
+  const managerLogin = await httpRequest(base, "/api/v1/auth/login", {
+    method: "POST",
+    body: {
+      email: managerEmail,
+      password: managerPassword
+    }
+  });
+  const blockedRoleCreate = await httpRequest(base, "/api/v1/roles", {
+    method: "POST",
+    token: managerLogin.data.accessToken,
+    expectedStatus: 403,
+    body: {
+      name: "Скрытая должность",
+      permissions: ["finance.read"]
+    }
+  });
+  assert.equal(blockedRoleCreate.data.error.code, "FORBIDDEN");
+  assert.equal(blockedRoleCreate.data.error.message, "Недостаточно прав для этого действия.");
 });
 
 test("web shell login and signup bootstrap set cookie without nextShellSession failure", async (t) => {

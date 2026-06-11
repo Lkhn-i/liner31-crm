@@ -16,7 +16,7 @@ apps/api/src
 ├── runtime                 # local runtime checkpointing for Stage 19
 ├── core                    # platform identity and shared platform services
 ├── support                 # support diagnostics, audit explorer and backup checks
-├── admin-platform          # entitlements, dynamic forms, service users and platform billing
+├── admin-platform          # feature modules, dynamic forms and service users
 ├── communications          # inbox, chats, assistant digests and rule-driven tasks
 ├── master-data             # reference data
 ├── tms                     # order management
@@ -26,7 +26,7 @@ apps/api/src
 ├── planning                # forward planning board, availability, service windows and recommendations
 ├── fms                     # fleet maintenance, service works, handovers and readiness
 ├── loads                   # marketplace orders, auctions, watched loads and forwarding selection
-├── start                   # CR Start small-business onboarding, trial limits and first-day workflow
+├── start                   # CR Start onboarding, quick setup and first-day workflow
 ├── fuel                    # fuel stations, cards, route fuel plans, actual refuels and plan-fact reports
 ├── mobile-driver           # driver mobile boundary
 ├── mobile-logist           # logist mobile workspace boundary
@@ -161,7 +161,7 @@ apps/api/src
 
 ### Start
 
-- Purpose: CR Start contour for small-business onboarding, trial limits, quick setup, first order, one-click document, saved addresses, simple finance panel and return-load hints.
+- Purpose: CR Start contour for onboarding, quick setup, first order, one-click document, saved addresses, simple finance panel and return-load hints.
 - Public interface: `StartStore`, `routeStart`.
 - Dependencies: `core`, `master-data`, `tms`, `routing`, `documents`, `finance` through public store methods.
 - Invariant: start owns orchestration/read models only and never becomes the source of truth for orders, documents, finance or master data.

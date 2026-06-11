@@ -14,7 +14,7 @@ export async function routeMobileDriver(request: IncomingMessage, response: Serv
     const body = await readBodyOr400<MobileLoginInput>(request, response);
     if (!body) return true;
     if (!body.email || !body.password) {
-      badRequest(response, "email and password are required");
+      badRequest(response, "Укажите логин и пароль.");
       return true;
     }
     if (!enforceRateLimit(request, response, "auth.login", body.email)) return true;

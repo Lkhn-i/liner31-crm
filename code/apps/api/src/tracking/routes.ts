@@ -6,6 +6,25 @@ import { trackingStore, TrackingError } from "./store.ts";
 import type { MonitoringProviderConnectionInput, TelemetryIngestInput } from "./types.ts";
 
 export async function routeTracking(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean> {
+  if (url.pathname === "/api/v1/tracking/fleet-locations") {
+    if (request.method !== "GET") {
+      methodNotAllowed(response);
+      return true;
+    }
+    const actor = requireActor(request, response, "tracking.read");
+    if (!actor) return true;
+    try {
+      sendJson(response, 200, {
+        data: trackingStore.listFleetLocations(actor, {
+          vehicleId: url.searchParams.get("vehicleId") ?? undefined
+        })
+      });
+    } catch (error) {
+      sendTrackingError(response, error);
+    }
+    return true;
+  }
+
   if (url.pathname === "/api/v1/tracking/provider-connections") {
     if (request.method === "GET") {
       const actor = requireActor(request, response, "tracking.read");
@@ -342,4 +361,3 @@ function sendTrackingError(response: ServerResponse, error: unknown) {
   }
   badRequest(response, error instanceof Error ? error.message : String(error));
 }
-

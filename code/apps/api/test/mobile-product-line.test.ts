@@ -20,10 +20,26 @@ test("mobile product line routes enforce session scope and expose logist and man
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const managerCredentials = {
+    email: `mobile-manager.${suffix}@demo.local`,
+    password: "mobile-manager-demo-123"
+  };
 
   const admin = await httpRequest(base, "/api/v1/auth/login", {
     method: "POST",
     body: { email: "admin@demo.local", password: "demo-admin-123" }
+  });
+  await httpRequest(base, "/api/v1/users", {
+    method: "POST",
+    token: admin.data.accessToken,
+    expectedStatus: 201,
+    body: {
+      email: managerCredentials.email,
+      fullName: "Mobile Manager Demo",
+      password: managerCredentials.password,
+      roleCodes: ["manager"]
+    }
   });
   const wrongMobileRole = await httpRequest(base, "/api/v1/mobile/logist/auth/login", {
     method: "POST",
@@ -49,7 +65,7 @@ test("mobile product line routes enforce session scope and expose logist and man
   });
   const managerMobile = await httpRequest(base, "/api/v1/mobile/manager/auth/login", {
     method: "POST",
-    body: { email: "admin@demo.local", password: "demo-admin-123", deviceId: "manager-stage23" }
+    body: { email: managerCredentials.email, password: managerCredentials.password, deviceId: "manager-stage23" }
   });
   const version = await httpRequest(base, "/api/v1/version", { token: admin.data.accessToken });
 
@@ -133,6 +149,27 @@ test("mobile product line routes enforce session scope and expose logist and man
 
   const firstIncidentId = logistWorkspace.data.incidents[0].incident.id;
   const firstTaskId = logistWorkspace.data.openTasks[0].id;
+  for (const unauthorizedActor of [
+    { label: "manager", token: managerMobile.data.accessToken },
+    { label: "driver", token: driverMobile.data.accessToken }
+  ]) {
+    const blockedIncidentClose = await httpRequest(base, `/api/v1/mobile/logist/incidents/${firstIncidentId}/close`, {
+      method: "POST",
+      token: unauthorizedActor.token,
+      expectedStatus: 403,
+      body: { reason: `Blocked ${unauthorizedActor.label} incident close attempt` }
+    });
+    const blockedTaskClose = await httpRequest(base, `/api/v1/mobile/logist/tasks/${firstTaskId}/close`, {
+      method: "POST",
+      token: unauthorizedActor.token,
+      expectedStatus: 403,
+      body: { reason: `Blocked ${unauthorizedActor.label} task close attempt` }
+    });
+    assert.equal(blockedIncidentClose.data.error.code, "FORBIDDEN");
+    assert.equal(blockedIncidentClose.data.error.message, "Недостаточно прав для этого действия.");
+    assert.equal(blockedTaskClose.data.error.code, "FORBIDDEN");
+    assert.equal(blockedTaskClose.data.error.message, "Недостаточно прав для этого действия.");
+  }
   await httpRequest(base, `/api/v1/mobile/logist/incidents/${firstIncidentId}/close`, {
     method: "POST",
     token: logistMobile.data.accessToken,
@@ -147,7 +184,7 @@ test("mobile product line routes enforce session scope and expose logist and man
     token: logistMobile.data.accessToken
   });
 
-  assert.equal(version.data.stage, "stage_32_public_api_contract");
+  assert.equal(version.data.stage, "stage_36_fns_registry_desktop_packaging");
   assert.equal(driverTrips.data.data.some((trip: { order: { id: string } }) => trip.order.id === order.data.order.id), true);
   assert.equal(webDeniedFromLogist.data.error.code, "MOBILE_SESSION_SCOPE_INVALID");
   assert.equal(webDeniedFromManager.data.error.code, "MOBILE_SESSION_SCOPE_INVALID");

@@ -49,13 +49,13 @@ export async function routeAdminPlatform(request: IncomingMessage, response: Ser
     if (!actor) return true;
     const key = parseModuleKey(moduleMatch[1]);
     if (!key) {
-      badRequest(response, "unknown admin module");
+      badRequest(response, "Неизвестный раздел администрирования.");
       return true;
     }
     const body = await readBodyOr400<UpdateModuleInput>(request, response);
     if (!body) return true;
     if (body.minimumEdition && !billingEditions.includes(body.minimumEdition)) {
-      badRequest(response, "unknown billing edition");
+      badRequest(response, "Некорректная настройка раздела.");
       return true;
     }
     try {
@@ -267,4 +267,3 @@ function sendAdminPlatformError(response: ServerResponse, error: unknown) {
   }
   badRequest(response, error instanceof Error ? error.message : String(error));
 }
-

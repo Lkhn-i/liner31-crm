@@ -1,7 +1,9 @@
 import type { Actor } from "../core/types.ts";
 import { createId, nowIso } from "../core/security.ts";
 import { masterDataStore, type MasterDataStore } from "../master-data/store.ts";
+import type { Driver, Trailer } from "../master-data/types.ts";
 import { tmsStore, type TmsStore } from "../tms/store.ts";
+import type { OrderAssignment, OrderDetails, OrderPoint } from "../tms/types.ts";
 import { MockMonitoringAdapter, WialonMonitoringAdapter } from "./adapters.ts";
 import type {
   EgtsRelayFrame,
@@ -26,7 +28,8 @@ import type {
   TrackerLogStatus,
   TrackerLogType,
   TrackerSensor,
-  VehicleConnectionStatus
+  VehicleConnectionStatus,
+  VehicleFleetLocation
 } from "./types.ts";
 
 export class TrackingError extends Error {
@@ -284,7 +287,7 @@ export class TrackingStore {
   }
 
   createProviderConnection(actor: Actor, input: MonitoringProviderConnectionInput) {
-    const provider = input.provider?.trim();
+    const provider = input.provider?.trim().toLowerCase();
     const name = input.name?.trim();
     if (!provider) throw new TrackingError("PROVIDER_REQUIRED", "provider is required");
     if (!name) throw new TrackingError("PROVIDER_CONNECTION_NAME_REQUIRED", "name is required");
@@ -299,14 +302,18 @@ export class TrackingStore {
     if (duplicate) throw new TrackingError("PROVIDER_CONNECTION_DUPLICATE", "Provider connection with this name already exists", 409);
 
     const at = nowIso();
+    const authType = normalizeProviderAuthType(input);
+    const credentialsRef = input.password?.trim() || input.token?.trim() ? createId("cred") : undefined;
     const connection: MonitoringProviderConnection = {
       id: createId("mpc"),
       organizationId: actor.organization.id,
       provider,
+      providerVariant: input.providerVariant?.trim() || undefined,
       name,
-      baseUrl: input.baseUrl?.trim() || undefined,
+      baseUrl: input.baseUrl?.trim() || defaultProviderBaseUrl(provider),
+      authType,
       username: input.username?.trim() || undefined,
-      credentialsRef: input.password ? createId("cred") : undefined,
+      credentialsRef,
       status: input.status ?? "draft",
       createdAt: at,
       updatedAt: at
@@ -317,7 +324,12 @@ export class TrackingStore {
       severity: "info",
       source: "monitoring_adapter",
       message: "Monitoring provider connection created",
-      details: { connectionId: connection.id, provider: connection.provider, hasCredentials: Boolean(connection.credentialsRef) }
+      details: {
+        connectionId: connection.id,
+        provider: connection.provider,
+        authType: connection.authType,
+        hasCredentials: Boolean(connection.credentialsRef)
+      }
     });
     this.addTrackerLog(actor, {
       providerConnectionId: connection.id,
@@ -673,6 +685,67 @@ export class TrackingStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  listFleetLocations(actor: Actor, input: { vehicleId?: string } = {}): VehicleFleetLocation[] {
+    const vehicles = this.masterData.listVehicles(actor)
+      .filter((vehicle) => !input.vehicleId || vehicle.id === input.vehicleId);
+    const drivers = this.masterData.listDrivers(actor, true);
+    const trailers = this.masterData.listTrailers(actor, true);
+
+    return vehicles.map((vehicle) => {
+      const tracker = this.findActiveVehicleTracker(actor, vehicle.id);
+      const latestPoint = this.latestVehiclePoint(actor, vehicle.id);
+      const assignmentContext = this.findCurrentVehicleAssignment(actor, vehicle.id);
+      const assignment = assignmentContext?.assignment;
+      const destination = assignmentContext ? this.findOrderDestination(assignmentContext.details) : undefined;
+      const fuelPercent = this.extractFuelPercent(latestPoint, tracker?.id);
+      const sensors = this.buildFleetSensors(actor, latestPoint, tracker?.id);
+      const movement = this.buildFleetMovement(latestPoint, destination, assignmentContext?.details.order.plannedEndAt, fuelPercent);
+      const driver = assignment?.driverId ? findById(drivers, assignment.driverId) : undefined;
+      const trailer = assignment?.trailerId ? findById(trailers, assignment.trailerId) : undefined;
+
+      return {
+        vehicle: {
+          id: vehicle.id,
+          plateNumber: vehicle.plateNumber,
+          brand: vehicle.brand,
+          model: vehicle.model,
+          vehicleType: vehicle.vehicleType,
+          status: vehicle.status
+        },
+        latestPoint: latestPoint ? clone(latestPoint) : undefined,
+        connectionStatus: this.getVehicleConnectionStatus(actor, vehicle.id),
+        tracker: tracker ? {
+          id: tracker.id,
+          provider: tracker.provider,
+          externalId: tracker.externalId,
+          label: tracker.label
+        } : undefined,
+        driver: driver ? pickDriver(driver) : undefined,
+        trailer: trailer ? pickTrailer(trailer) : undefined,
+        activeOrder: assignmentContext ? {
+          id: assignmentContext.details.order.id,
+          number: assignmentContext.details.order.number,
+          status: assignmentContext.details.order.status,
+          cargoName: assignmentContext.details.order.cargo?.name,
+          customerId: assignmentContext.details.order.customerId,
+          plannedEndAt: assignmentContext.details.order.plannedEndAt
+        } : undefined,
+        destination: destination ? {
+          addressText: destination.addressText,
+          lat: destination.lat,
+          lon: destination.lon
+        } : undefined,
+        movement,
+        sensors
+      };
+    }).sort((a, b) => {
+      const aOnline = a.latestPoint ? 0 : 1;
+      const bOnline = b.latestPoint ? 0 : 1;
+      if (aOnline !== bOnline) return aOnline - bOnline;
+      return a.vehicle.plateNumber.localeCompare(b.vehicle.plateNumber);
+    });
+  }
+
   getVehicleConnectionStatus(actor: Actor, vehicleId: string): VehicleConnectionStatus {
     this.requireVehicle(actor, vehicleId);
     const tracker = [...this.trackers.values()].find((candidate) =>
@@ -811,6 +884,132 @@ export class TrackingStore {
       details: { frameId: frame.id }
     });
     return clone(frame);
+  }
+
+  private findActiveVehicleTracker(actor: Actor, vehicleId: string) {
+    return [...this.trackers.values()].find((candidate) =>
+      candidate.organizationId === actor.organization.id &&
+      candidate.vehicleId === vehicleId &&
+      candidate.status !== "archived"
+    );
+  }
+
+  private latestVehiclePoint(actor: Actor, vehicleId: string) {
+    return this.filterPoints(actor, {})
+      .filter((point) => point.vehicleId === vehicleId)
+      .at(-1);
+  }
+
+  private findCurrentVehicleAssignment(actor: Actor, vehicleId: string): { details: OrderDetails; assignment: OrderAssignment } | undefined {
+    const candidates: Array<{ details: OrderDetails; assignment: OrderAssignment; statusRank: number; sortAt: number }> = [];
+    for (const order of this.tms.listOrders(actor)) {
+      if (order.status === "completed" || order.status === "cancelled") continue;
+      const details = this.tms.getOrder(actor, order.id);
+      const assignment = details?.assignments.find((candidate) =>
+        candidate.vehicleId === vehicleId &&
+        candidate.status !== "completed"
+      );
+      if (!details || !assignment) continue;
+      candidates.push({
+        details,
+        assignment,
+        statusRank: orderStatusRank(details.order.status),
+        sortAt: Date.parse(assignment.validFrom ?? details.order.plannedStartAt ?? details.order.createdAt)
+      });
+    }
+    return candidates
+      .sort((a, b) => a.statusRank - b.statusRank || b.sortAt - a.sortAt)
+      .map((candidate) => ({ details: candidate.details, assignment: candidate.assignment }))
+      .at(0);
+  }
+
+  private findOrderDestination(details: OrderDetails): OrderPoint | undefined {
+    const points = [...details.points].sort((a, b) => a.sequence - b.sequence);
+    return points.find((point) => point.status !== "finished" && point.status !== "skipped") ?? points.at(-1);
+  }
+
+  private buildFleetSensors(actor: Actor, latestPoint: TelemetryPoint | undefined, trackerId: string | undefined) {
+    const sensors = new Map<string, { key: string; label: string; value: SensorPayload[string] }>();
+    for (const [key, value] of Object.entries(latestPoint?.sensors ?? {})) {
+      sensors.set(key, { key, label: sensorLabel(key), value });
+    }
+    if (trackerId) {
+      for (const sensor of this.trackerSensors.values()) {
+        if (
+          sensor.organizationId !== actor.organization.id ||
+          sensor.trackerId !== trackerId ||
+          sensor.status !== "active" ||
+          sensor.lastValue === undefined
+        ) {
+          continue;
+        }
+        if (!sensors.has(sensor.externalId)) {
+          sensors.set(sensor.externalId, {
+            key: sensor.externalId,
+            label: sensor.name,
+            value: sensor.lastValue
+          });
+        }
+      }
+    }
+    return [...sensors.values()].slice(0, 8);
+  }
+
+  private extractFuelPercent(latestPoint: TelemetryPoint | undefined, trackerId: string | undefined) {
+    const fuelFromPoint = numericFuelPercent(latestPoint?.sensors);
+    if (fuelFromPoint !== undefined) return fuelFromPoint;
+    if (!trackerId) return undefined;
+    for (const sensor of this.trackerSensors.values()) {
+      if (
+        sensor.trackerId === trackerId &&
+        sensor.status === "active" &&
+        sensor.lastValue !== undefined &&
+        sensor.type === "fuel"
+      ) {
+        const value = typeof sensor.lastValue === "number" ? sensor.lastValue : numberFromUnknown(sensor.lastValue);
+        if (value !== undefined) return clampPercent(value);
+      }
+    }
+    return undefined;
+  }
+
+  private buildFleetMovement(
+    latestPoint: TelemetryPoint | undefined,
+    destination: OrderPoint | undefined,
+    plannedEndAt: string | undefined,
+    fuelPercent: number | undefined
+  ): VehicleFleetLocation["movement"] {
+    if (latestPoint && destination?.lat !== undefined && destination.lon !== undefined) {
+      const remainingKm = roundOne(haversineKm(latestPoint.lat, latestPoint.lon, destination.lat, destination.lon) * 1.22);
+      const speed = latestPoint.speedKmh && latestPoint.speedKmh > 12 ? latestPoint.speedKmh : 62;
+      const remainingMin = Math.max(1, Math.round((remainingKm / speed) * 60));
+      return {
+        remainingKm,
+        remainingMin,
+        etaAt: new Date(Date.now() + remainingMin * 60_000).toISOString(),
+        speedKmh: latestPoint.speedKmh,
+        fuelPercent,
+        fuelEnough: estimateFuelEnough(fuelPercent, remainingKm),
+        source: "telemetry_projection"
+      };
+    }
+    if (plannedEndAt) {
+      const remainingMin = Math.max(0, Math.round((Date.parse(plannedEndAt) - Date.now()) / 60_000));
+      return {
+        remainingMin,
+        etaAt: plannedEndAt,
+        speedKmh: latestPoint?.speedKmh,
+        fuelPercent,
+        fuelEnough: undefined,
+        source: "schedule"
+      };
+    }
+    return {
+      speedKmh: latestPoint?.speedKmh,
+      fuelPercent,
+      fuelEnough: undefined,
+      source: "unknown"
+    };
   }
 
   private requireProviderConnection(actor: Actor, connectionId: string) {
@@ -1177,6 +1376,100 @@ function stringFromUnknown(value: unknown) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeProviderAuthType(input: MonitoringProviderConnectionInput) {
+  if (input.authType === "api_token" || input.authType === "login_password" || input.authType === "oauth") return input.authType;
+  if (input.token?.trim()) return "api_token";
+  return "login_password";
+}
+
+function defaultProviderBaseUrl(provider: string) {
+  if (provider === "wialon") return "https://hst-api.wialon.com";
+  return undefined;
+}
+
+function findById<T extends { id: string }>(items: T[], id: string) {
+  return items.find((item) => item.id === id);
+}
+
+function pickDriver(driver: Driver) {
+  return {
+    id: driver.id,
+    fullName: driver.fullName,
+    phone: driver.phone
+  };
+}
+
+function pickTrailer(trailer: Trailer) {
+  return {
+    id: trailer.id,
+    plateNumber: trailer.plateNumber,
+    trailerType: trailer.trailerType
+  };
+}
+
+function orderStatusRank(status: string) {
+  const ranks: Record<string, number> = {
+    in_transit: 0,
+    loaded: 1,
+    at_loading: 2,
+    at_unloading: 3,
+    ready: 4,
+    draft: 5,
+    unloaded: 6
+  };
+  return ranks[status] ?? 10;
+}
+
+function numericFuelPercent(sensors: SensorPayload | undefined) {
+  if (!sensors) return undefined;
+  for (const [key, value] of Object.entries(sensors)) {
+    if (!/fuel|топлив/i.test(key)) continue;
+    const numeric = typeof value === "number" ? value : numberFromUnknown(value);
+    if (numeric === undefined) continue;
+    if (/percent|pct|%/i.test(key) || numeric <= 100) return clampPercent(numeric);
+  }
+  return undefined;
+}
+
+function sensorLabel(key: string) {
+  const labels: Record<string, string> = {
+    fuel_percent: "Топливо",
+    ignition: "Зажигание",
+    battery_voltage: "Аккумулятор",
+    mock_fuel_percent: "Топливо",
+    mock_ignition: "Зажигание"
+  };
+  return labels[key] ?? key.replaceAll("_", " ");
+}
+
+function clampPercent(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function estimateFuelEnough(fuelPercent: number | undefined, remainingKm: number | undefined) {
+  if (fuelPercent === undefined || remainingKm === undefined) return undefined;
+  const requiredPercent = Math.min(100, remainingKm / 8 + 8);
+  return fuelPercent >= requiredPercent;
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const radiusKm = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * radiusKm * Math.asin(Math.sqrt(a));
+}
+
+function toRad(value: number) {
+  return value * Math.PI / 180;
+}
+
+function roundOne(value: number) {
+  return Math.round(value * 10) / 10;
 }
 
 function clone<T>(value: T): T {

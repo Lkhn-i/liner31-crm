@@ -61,6 +61,59 @@ test("wialon provider connection binds vehicle, pulls coordinates and synchroniz
   assert.equal(logs.some((log) => log.type === "pull" && log.status === "success"), true);
 });
 
+test("fleet locations expose provider coordinates, destination, ETA and fuel from Wialon token connection", async () => {
+  const { master, tms, tracking, actor, vehicle } = setup();
+  const driver = master.listDrivers(actor)[0];
+  const trailer = master.listTrailers(actor)[0];
+  assert.ok(driver);
+  assert.ok(trailer);
+  const order = tms.createOrder(actor, {
+    plannedStartAt: "2026-05-15T06:00:00Z",
+    plannedEndAt: "2026-05-15T18:00:00Z",
+    cargo: { name: "Сборный груз" },
+    points: [
+      { type: "loading", addressText: "Москва", lat: 55.7558, lon: 37.6173 },
+      { type: "unloading", addressText: "Тверь", lat: 56.8587, lon: 35.9176 }
+    ]
+  });
+  tms.createAssignment(actor, order.order.id, {
+    vehicleId: vehicle.id,
+    driverId: driver.id,
+    trailerId: trailer.id
+  });
+  const connection = tracking.createProviderConnection(actor, {
+    provider: "wialon",
+    name: "Wialon token",
+    token: "sandbox-token"
+  });
+  const check = await tracking.testProviderConnection(actor, connection.id);
+  const binding = tracking.connectVehicleToProvider(actor, vehicle.id, {
+    providerConnectionId: connection.id,
+    externalTrackerId: "wialon-token-001"
+  });
+  await tracking.pullProviderMonitoring(actor, connection.id, {
+    trackerId: binding.tracker.id,
+    from: "2026-05-15T14:00:00Z",
+    to: "2026-05-15T14:12:00Z"
+  });
+
+  const locations = tracking.listFleetLocations(actor);
+  const location = locations.find((item) => item.vehicle.id === vehicle.id);
+
+  assert.equal(connection.baseUrl, "https://hst-api.wialon.com");
+  assert.equal(connection.authType, "api_token");
+  assert.equal(check.ok, true);
+  assert.equal(location?.latestPoint?.provider, "wialon");
+  assert.equal(location?.connectionStatus.status, "connected");
+  assert.equal(location?.activeOrder?.id, order.order.id);
+  assert.equal(location?.driver?.id, driver.id);
+  assert.equal(location?.trailer?.id, trailer.id);
+  assert.equal(location?.destination?.addressText, "Москва");
+  assert.equal(location?.movement.fuelPercent, 66);
+  assert.equal(typeof location?.movement.remainingKm, "number");
+  assert.equal(location?.sensors.some((sensor) => sensor.key === "fuel_percent"), true);
+});
+
 test("EGTS relay parses position payload into normalized telemetry", () => {
   const { tracking, actor, vehicle } = setup();
   const tracker = tracking.bindTracker(actor, tracking.createTracker(actor, {
@@ -222,6 +275,9 @@ test("industrial tracking HTTP routes support UI provider connection flow", asyn
   const logs = await httpRequest(base, `/api/v1/tracking/trackers/${binding.data.tracker.id}/logs`, {
     token: admin.data.accessToken
   });
+  const fleet = await httpRequest(base, `/api/v1/tracking/fleet-locations?vehicleId=${vehicle.data.id}`, {
+    token: admin.data.accessToken
+  });
 
   assert.equal(forbidden.data.error.code, "FORBIDDEN");
   assert.equal(testResult.data.ok, true);
@@ -230,6 +286,8 @@ test("industrial tracking HTTP routes support UI provider connection flow", asyn
   assert.equal(status.data.status, "connected");
   assert.equal(sensors.data.data.length >= 3, true);
   assert.equal(logs.data.data.some((log: any) => log.type === "pull"), true);
+  assert.equal(fleet.data.data[0].vehicle.id, vehicle.data.id);
+  assert.equal(fleet.data.data[0].latestPoint.provider, "wialon");
 });
 
 async function httpRequest(base: string, path: string, input: {

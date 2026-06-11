@@ -43,6 +43,7 @@ import { logWindowEvent, revealWindowIfNeeded } from "./window-lifecycle.mjs";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rendererEntry = join(__dirname, "../renderer/connect.html");
 const offlineEntry = join(__dirname, "../renderer/offline.html");
+const appIconPath = join(__dirname, "../renderer/brand-logo-mark.png");
 const preloadPath = join(__dirname, "preload.cjs");
 
 let mainWindow = null;
@@ -128,7 +129,8 @@ async function createMainWindow() {
     height: 860,
     minWidth: 980,
     minHeight: 680,
-    backgroundColor: "#f6f7f9",
+    backgroundColor: "#00002e",
+    icon: appIconPath,
     show: true,
     webPreferences: createDesktopWebPreferences(preloadPath)
   });

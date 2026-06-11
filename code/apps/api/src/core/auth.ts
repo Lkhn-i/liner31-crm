@@ -33,7 +33,7 @@ export function requireActor(request: IncomingMessage, response: ServerResponse,
     sendJson(response, 401, {
       error: {
         code: "AUTH_REQUIRED",
-        message: "Bearer token is required"
+        message: "Войдите в систему."
       }
     });
     return null;
@@ -44,7 +44,7 @@ export function requireActor(request: IncomingMessage, response: ServerResponse,
     sendJson(response, 401, {
       error: {
         code: "AUTH_INVALID",
-        message: "Session is invalid, expired or revoked"
+        message: "Сессия устарела. Войдите заново."
       }
     });
     return null;
@@ -56,7 +56,7 @@ export function requireActor(request: IncomingMessage, response: ServerResponse,
     sendJson(response, 403, {
       error: {
         code: "FORBIDDEN",
-        message: `Missing permission: ${permission}`
+        message: "Недостаточно прав для этого действия."
       }
     });
     return null;
@@ -68,7 +68,7 @@ export function requireActor(request: IncomingMessage, response: ServerResponse,
       sendJson(response, result.statusCode ?? 403, {
         error: {
           code: result.code ?? "FORBIDDEN",
-          message: result.message ?? `Permission is blocked: ${permission}`,
+          message: result.message ?? "Недостаточно прав для этого действия.",
           details: result.details ?? {}
         }
       });

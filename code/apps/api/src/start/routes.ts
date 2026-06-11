@@ -19,7 +19,7 @@ export async function routeStart(request: IncomingMessage, response: ServerRespo
     const body = await readBodyOr400<StartOnboardingInput>(request, response);
     if (!body) return true;
     try {
-      sendJson(response, 201, startStore.onboard(body));
+      sendJson(response, 201, await startStore.onboard(body));
     } catch (error) {
       sendStartError(response, error);
     }
@@ -190,4 +190,3 @@ function sendStartError(response: ServerResponse, error: unknown) {
 function hasApiErrorShape(error: unknown): error is { code: string; statusCode: number; message: string; details?: Record<string, unknown> } {
   return Boolean(error && typeof error === "object" && "code" in error && "statusCode" in error && "message" in error);
 }
-

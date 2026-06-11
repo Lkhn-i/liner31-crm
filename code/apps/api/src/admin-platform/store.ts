@@ -18,7 +18,6 @@ import {
   type AdminCatalogItem,
   type AdminModuleKey,
   type AdminPlatformWorkspace,
-  type BillingEdition,
   type CreateBillingDocumentInput,
   type CreateBillingPaymentInput,
   type CreateBillingWriteOffInput,
@@ -38,8 +37,6 @@ import {
   type UpdateFieldSchemaInput,
   type UpdateModuleInput
 } from "./types.ts";
-
-const activeLicenseStatuses = new Set<LicenseStatus>(["trial", "active", "grace"]);
 
 export class AdminPlatformError extends Error {
   code: string;
@@ -383,33 +380,8 @@ export class AdminPlatformStore implements TmsFormPolicy {
       return {
         ok: false,
         code: "MODULE_DISABLED",
-        message: `${module.label} module is disabled`,
+        message: `Раздел «${module.label}» отключен.`,
         details: { moduleKey },
-        statusCode: 403
-      };
-    }
-    const account = this.ensureBillingAccount(actor.organization.id);
-    if (!activeLicenseStatuses.has(account.licenseStatus)) {
-      return {
-        ok: false,
-        code: "LICENSE_INACTIVE",
-        message: `License status ${account.licenseStatus} blocks ${module.label}`,
-        details: { moduleKey, licenseStatus: account.licenseStatus },
-        statusCode: 403
-      };
-    }
-    const effective = this.moduleState(actor, module);
-    if (!effective.available) {
-      return {
-        ok: false,
-        code: "MODULE_EDITION_BLOCKED",
-        message: `${module.label} requires ${module.minimumEdition} edition or early access`,
-        details: {
-          moduleKey,
-          minimumEdition: module.minimumEdition,
-          edition: account.edition,
-          earlyAccessFlagKey: module.earlyAccessFlagKey
-        },
         statusCode: 403
       };
     }
@@ -438,14 +410,12 @@ export class AdminPlatformStore implements TmsFormPolicy {
   }
 
   private moduleState(actor: Actor, module: OrganizationFeatureModule) {
-    const account = this.ensureBillingAccount(actor.organization.id);
-    const editionAllowed = editionRank(account.edition) >= editionRank(module.minimumEdition);
     const earlyAccessEnabled = module.earlyAccessFlagKey
       ? Boolean(this.core.listFeatureFlags(actor).find((flag) => flag.key === module.earlyAccessFlagKey)?.enabled)
       : false;
     return {
-      available: editionAllowed || earlyAccessEnabled,
-      editionAllowed,
+      available: Boolean(module.enabled),
+      editionAllowed: true,
       earlyAccessEnabled
     };
   }
@@ -461,7 +431,7 @@ export class AdminPlatformStore implements TmsFormPolicy {
       const schema = this.requireFieldSchema(organizationId, entityType, definition.fieldKey);
       if (!schema.required) continue;
       if (isFilled(value[definition.fieldKey])) continue;
-      throw new TmsError("DYNAMIC_FIELD_REQUIRED", `${schema.label} is required`, 400, {
+      throw new TmsError("DYNAMIC_FIELD_REQUIRED", `Заполните поле «${schema.label}».`, 400, {
         entityType,
         fieldKey: schema.fieldKey,
         mode: context.mode,
@@ -629,9 +599,6 @@ function findFieldDefinition(entityType: DynamicFieldEntity, fieldKey: string): 
   return dynamicFieldCatalog[entityType].find((item) => item.fieldKey === fieldKey);
 }
 
-function editionRank(edition: BillingEdition) {
-  return billingEditions.indexOf(edition);
-}
 
 function assertPositiveAmount(value: number | undefined, field: string) {
   if (!Number.isFinite(value) || Number(value) <= 0) {

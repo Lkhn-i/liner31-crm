@@ -2,6 +2,8 @@
 
 Архитектурные и модульные документы runtime-платформы.
 
+Каноническая продуктовая рамка живет вне runtime-документов: [Liner31 Product Vision](../../assignment/LINER31_PRODUCT_VISION.md).
+
 ## Architecture
 
 - [Architecture](ARCHITECTURE.md)

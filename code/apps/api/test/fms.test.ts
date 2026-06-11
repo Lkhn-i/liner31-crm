@@ -268,7 +268,7 @@ test("fms HTTP routes cover mobile requests, service events and release gate", a
     }
   });
 
-  assert.equal(version.data.stage, "stage_32_public_api_contract");
+  assert.equal(version.data.stage, "stage_36_fns_registry_desktop_packaging");
   assert.equal(blockedAssignment.data.error.code, "FMS_VEHICLE_NOT_READY");
   assert.equal(servicePointEvent.data.readinessStatusAfter, "ready");
   assert.equal(readiness.data.readyForAssignment, true);

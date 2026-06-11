@@ -1,19 +1,19 @@
 const MODE_CONFIG = {
   driver: {
     title: "Водитель",
-    hint: "Driver mobile: offline queue, статусы, координаты, документы и чат по назначенным рейсам.",
+    hint: "Мобильный кабинет водителя: рейсы, статусы, координаты, документы и чат по назначенным заявкам.",
     defaultDeviceId: "driver-browser-1",
     loginEndpoint: "/api/v1/mobile/auth/login"
   },
   logist: {
     title: "Логист",
-    hint: "Logist mobile: инциденты, risk trips, inbox, задачи и chat facade поверх execution-control и communications.",
+    hint: "Мобильный кабинет логиста: инциденты, рискованные рейсы, входящие, задачи и переписка по заявкам.",
     defaultDeviceId: "logist-browser-1",
     loginEndpoint: "/api/v1/mobile/logist/auth/login"
   },
   manager: {
-    title: "Менеджер",
-    hint: "Manager mobile: KPI, fleet activity, weekly summary и critical trips в read-only режиме.",
+    title: "Руководитель",
+    hint: "Мобильный кабинет руководителя: показатели, активность автопарка, недельная сводка и критичные рейсы.",
     defaultDeviceId: "manager-browser-1",
     loginEndpoint: "/api/v1/mobile/manager/auth/login"
   }
@@ -146,6 +146,7 @@ const els = {
 };
 
 bindEvents();
+bindPasswordVisibilityToggles();
 applyMode(state.mode);
 updateNetworkStatus();
 updateQueueUi();
@@ -158,6 +159,24 @@ async function bootstrap() {
   if (!currentSession()) return;
   await refreshActiveWorkspace();
   if (state.mode === "driver") await flushQueuedMutations({ silent: true });
+}
+
+function bindPasswordVisibilityToggles() {
+  document.querySelectorAll("[data-password-toggle]").forEach((button) => {
+    const selector = button.dataset.passwordToggle;
+    const input = selector ? document.querySelector(selector) : null;
+    if (!input) return;
+
+    button.addEventListener("click", () => {
+      const shouldShow = input.type === "password";
+      input.type = shouldShow ? "text" : "password";
+      button.classList.toggle("is-visible", shouldShow);
+      const label = shouldShow ? "Скрыть пароль" : "Показать пароль";
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      input.focus({ preventScroll: true });
+    });
+  });
 }
 
 function bindEvents() {
@@ -269,12 +288,14 @@ function applyMode(mode) {
   const session = currentSession(mode);
   els.modeTitle.textContent = config.title;
   els.modeHint.textContent = config.hint;
-  els.loginPreset.textContent = `Device ID по умолчанию: ${config.defaultDeviceId}`;
+  els.loginPreset.textContent = `ID устройства по умолчанию: ${config.defaultDeviceId}`;
   els.emailInput.value = "";
   els.passwordInput.value = "";
   els.deviceInput.value = session?.deviceId || config.defaultDeviceId;
   els.modePicker.querySelectorAll("[data-mode]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.mode === mode);
+    const isActive = button.dataset.mode === mode;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-selected", isActive ? "true" : "false");
   });
   els.driverView.classList.toggle("hidden", mode !== "driver");
   els.logistView.classList.toggle("hidden", mode !== "logist");
@@ -533,14 +554,14 @@ async function submitDriverFmsEvidence() {
     base64: file ? await fileToBase64(file) : undefined
   };
   const result = await sendDriverMutation({
-    label: "FMS readiness evidence",
+    label: "Подтверждение готовности техники",
     path: "/api/v1/fms/readiness-evidence",
     body: payload
   });
   els.driverFmsEvidenceForm.reset();
   els.driverFmsEvidenceMeta.textContent = result.queued ? "Файл поставлен в очередь" : "Файл не выбран";
   if (result.queued) return;
-  showToast("Evidence отправлен");
+  showToast("Подтверждение отправлено");
   await loadDriverTrip(state.driver.selectedOrderId);
 }
 
@@ -559,13 +580,13 @@ async function submitDriverFmsServicePointEvent() {
     notes: formValue(els.driverFmsServicePointForm, "notes") || undefined
   };
   const result = await sendDriverMutation({
-    label: `FMS event ${payload.eventType}`,
+    label: `Событие эксплуатации ${payload.eventType}`,
     path: "/api/v1/fms/service-point-events",
     body: payload
   });
   els.driverFmsServicePointForm.reset();
   if (result.queued) return;
-  showToast("Service-point event отправлен");
+  showToast("Событие сервиса отправлено");
   await loadDriverTrip(state.driver.selectedOrderId);
 }
 
@@ -638,7 +659,7 @@ async function flushQueuedMutations(options = {}) {
         break;
       }
       remaining.push(item, ...state.queue.slice(state.queue.indexOf(item) + 1));
-      if (!options.silent) showToast(`Очередь остановлена: ${error.message || "ошибка"}`);
+      if (!options.silent) showToast(`Очередь остановлена: ${localizeInterfaceError(error)}`);
       break;
     }
   }
@@ -828,7 +849,7 @@ function renderDriverFms() {
   els.driverFmsStatus.className = `status-pill ${readiness?.readyForAssignment ? "status-info" : "status-neutral"}`;
   els.driverFmsSummary.textContent = readiness
     ? `${readiness.reason || "Машина готова"}${readiness.blockers?.length ? ` · ${readiness.blockers.join("; ")}` : ""}`
-    : "Нет FMS-контекста";
+    : "Нет данных эксплуатации";
 
   els.driverFmsRequests.innerHTML = "";
   if (requests.length === 0) {
@@ -845,7 +866,7 @@ function renderDriverFms() {
 
   els.driverFmsWorks.innerHTML = "";
   if (works.length === 0) {
-    els.driverFmsWorks.innerHTML = '<div class="note">Service works не назначены</div>';
+    els.driverFmsWorks.innerHTML = '<div class="note">Сервисные работы не назначены</div>';
   } else {
     works.slice(0, 5).forEach((item) => {
       els.driverFmsWorks.appendChild(renderListItem(`
@@ -864,7 +885,7 @@ function renderDriverFms() {
   }
 
   if (evidence.length > 0 && !readiness?.readyForAssignment) {
-    els.driverFmsSummary.textContent += ` · evidence ${evidence.length}`;
+    els.driverFmsSummary.textContent += ` · подтверждений ${evidence.length}`;
   }
 }
 
@@ -961,7 +982,7 @@ function renderLogistWorkspace() {
       const node = renderListItem(`
         <strong>${escapeHtml(item.order.number)}</strong>
         <p>${escapeHtml(item.driver?.fullName || "Водитель не назначен")} · ${escapeHtml(item.vehicle?.plateNumber || "ТС не назначено")}</p>
-        <small>${formatEta(item.latestEta)} · incidents ${item.openIncidents.length} · tasks ${item.openTaskCount}</small>
+        <small>${formatEta(item.latestEta)} · инциденты ${item.openIncidents.length} · задачи ${item.openTaskCount}</small>
       `);
       node.appendChild(renderActionRow([
         actionButton("Чат", () => openOrderChatFromCard(item.order.id))
@@ -986,19 +1007,19 @@ function renderLogistWorkspace() {
     });
   }
 
-  renderDeliveryList(els.logistInboxList, workspace.inbox, "Inbox пуст");
+  renderDeliveryList(els.logistInboxList, workspace.inbox, "Входящих нет");
   renderNotificationList(els.logistNotificationList, workspace.notifications, "Уведомлений нет");
 
   if (!fms) {
-    els.logistFmsSummary.innerHTML = '<div class="note">FMS workspace недоступен</div>';
+    els.logistFmsSummary.innerHTML = '<div class="note">Блок эксплуатации недоступен</div>';
     return;
   }
 
   [
-    `Blocked vehicles: ${fms.summary?.blockedVehicles || 0}`,
-    `Active service works: ${fms.summary?.activeServiceWorks || 0}`,
-    `Open driver requests: ${fms.summary?.openDriverRequests || 0}`,
-    `Release blocked: ${fms.summary?.releaseBlocked || 0}`
+    `Техника с блокировкой: ${fms.summary?.blockedVehicles || 0}`,
+    `Активные сервисные работы: ${fms.summary?.activeServiceWorks || 0}`,
+    `Открытые заявки водителей: ${fms.summary?.openDriverRequests || 0}`,
+    `Запретов на выпуск: ${fms.summary?.releaseBlocked || 0}`
   ].forEach((line) => {
     els.logistFmsSummary.appendChild(renderListItem(`<strong>${escapeHtml(line)}</strong>`));
   });
@@ -1033,10 +1054,10 @@ function renderLogistWorkspace() {
 function renderLogistChat() {
   const chat = state.logist.chat;
   els.logistChatScopeLabel.textContent = state.logist.chatScopeId
-    ? `${state.logist.chatScopeType}:${state.logist.chatScopeId}`
-    : "scope не выбран";
+    ? `${state.logist.chatScopeType === "driver" ? "водитель" : "заявка"}: ${state.logist.chatScopeId}`
+    : "область не выбрана";
   if (!chat) {
-    els.logistChatList.innerHTML = '<div class="note">Откройте thread по orderId или driverId</div>';
+    els.logistChatList.innerHTML = '<div class="note">Откройте переписку по заявке или водителю</div>';
     return;
   }
   renderChatList(els.logistChatList, chat.messages || [], "Сообщений нет");
@@ -1066,10 +1087,10 @@ function renderManagerWorkspace() {
   const fleet = workspace.fleet;
   [
     `Всего ТС: ${fleet.totalVehicles}`,
-    `Connected: ${fleet.connectedVehicles}`,
-    `Mobile fallback: ${fleet.mobileFallbackVehicles}`,
-    `Offline/degraded: ${fleet.offlineVehicles}`,
-    `Active trips: ${fleet.activeTrips}`
+    `На связи: ${fleet.connectedVehicles}`,
+    `Через мобильный канал: ${fleet.mobileFallbackVehicles}`,
+    `Не на связи или с ошибками: ${fleet.offlineVehicles}`,
+    `Активные рейсы: ${fleet.activeTrips}`
   ].forEach((line) => {
     els.managerFleet.appendChild(renderListItem(`<strong>${escapeHtml(line)}</strong>`));
   });
@@ -1082,12 +1103,12 @@ function renderManagerWorkspace() {
     els.managerCriticalTrips.appendChild(renderListItem(`
       <strong>${escapeHtml(trip.order.number)}</strong>
       <p>${escapeHtml(trip.driver?.fullName || "Водитель не назначен")} · ${escapeHtml(trip.vehicle?.plateNumber || "ТС не назначено")}</p>
-      <small>${formatEta(trip.latestEta)} · incidents ${trip.openIncidents.length} · receivable ${formatMoney(trip.receivableAmount)}</small>
+      <small>${formatEta(trip.latestEta)} · инциденты ${trip.openIncidents.length} · дебиторка ${formatMoney(trip.receivableAmount)}</small>
     `));
   });
 
   if (!fms) {
-    els.managerFmsSummary.innerHTML = '<div class="note">FMS workspace недоступен</div>';
+    els.managerFmsSummary.innerHTML = '<div class="note">Блок эксплуатации недоступен</div>';
     return;
   }
 
@@ -1195,7 +1216,7 @@ function updateQueueUi() {
 
 function updateNetworkStatus() {
   const online = navigator.onLine;
-  els.networkStatus.textContent = online ? "online" : "offline";
+  els.networkStatus.textContent = online ? "онлайн" : "офлайн";
   els.networkStatus.classList.toggle("status-info", online);
   els.networkStatus.classList.toggle("status-neutral", !online);
 }
@@ -1219,7 +1240,7 @@ async function api(path, options = {}) {
     credentials: "same-origin"
   });
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  const data = parseResponsePayload(text, response);
   if (response.status === 401 && !options.skipAuth) {
     clearModeSession(mode);
   }
@@ -1228,6 +1249,7 @@ async function api(path, options = {}) {
     const error = new Error(message);
     error.code = data?.error?.code;
     error.status = response.status;
+    error.payload = data;
     throw error;
   }
   return data;
@@ -1270,15 +1292,39 @@ async function shellRequest(path, options = {}) {
     credentials: "same-origin"
   });
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  const data = parseResponsePayload(text, response);
   if (!response.ok) {
     const message = data?.error?.message || "Ошибка запроса";
     const error = new Error(message);
     error.code = data?.error?.code;
     error.status = response.status;
+    error.payload = data;
     throw error;
   }
   return data;
+}
+
+function parseResponsePayload(raw, response) {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {
+      error: {
+        code: response.ok ? "RESPONSE_INVALID" : "REQUEST_FAILED",
+        message: response.ok ? "Сервер вернул ответ в неожиданном формате." : fallbackRequestMessage(response.status)
+      }
+    };
+  }
+}
+
+function fallbackRequestMessage(status) {
+  if (status === 401) return "Войдите в систему заново.";
+  if (status === 403) return "Недостаточно прав для этого действия.";
+  if (status === 404) return "Нужная запись не найдена.";
+  if (status === 413) return "В запросе слишком много данных.";
+  if (status >= 500) return "Сервер не смог выполнить запрос. Попробуйте еще раз.";
+  return "Не удалось выполнить запрос.";
 }
 
 function formValue(form, name) {
@@ -1356,7 +1402,41 @@ function isNetworkError(error) {
 }
 
 function handleRequestError(error) {
-  showToast(error?.message || "Ошибка");
+  showToast(localizeInterfaceError(error));
+}
+
+function localizeInterfaceError(error) {
+  const message = error instanceof Error ? error.message : String(error || "");
+  const code = error?.payload?.error?.code || error?.code || "";
+  const status = Number(error?.status || error?.payload?.error?.statusCode || 0);
+  const normalized = message.trim();
+  const codeMessages = {
+    AUTH_FAILED: "Неверный логин или пароль.",
+    RATE_LIMITED: "Слишком много попыток. Подождите и попробуйте еще раз.",
+    MOBILE_DRIVER_ROLE_REQUIRED: "Для входа нужен доступ водителя.",
+    MOBILE_LOGIST_ROLE_REQUIRED: "Для входа нужен доступ логиста.",
+    MOBILE_MANAGER_ROLE_REQUIRED: "Для входа нужен доступ руководителя.",
+    ORDER_NOT_FOUND: "Заявка не найдена.",
+    DRIVER_NOT_FOUND: "Водитель не найден.",
+    VEHICLE_NOT_FOUND: "Машина не найдена."
+  };
+  if (codeMessages[code]) return codeMessages[code];
+  if (/invalid credentials|auth failed/i.test(normalized)) return "Неверный логин или пароль.";
+  if (/missing permission|permission|forbidden|not allowed/i.test(normalized)) return "Недостаточно прав для этого действия.";
+  if (/not found/i.test(normalized)) return "Нужная запись не найдена.";
+  if (/expired|revoked/i.test(normalized)) return "Срок действия истек. Войдите заново.";
+  if (/disabled|blocked|suspended/i.test(normalized)) return "Действие сейчас недоступно.";
+  if (/(^|\s)([\w.]+\s+)?is required|must be|required|invalid|cannot|failed/i.test(normalized)) {
+    return "Проверьте заполненные поля и повторите действие.";
+  }
+  if (status === 400) return "Проверьте заполненные поля и повторите действие.";
+  if (status === 401) return "Войдите в систему заново.";
+  if (status === 403) return "Недостаточно прав для этого действия.";
+  if (status === 404) return "Нужная запись не найдена.";
+  if (status === 409) return "Действие конфликтует с текущими данными. Обновите экран и попробуйте еще раз.";
+  if (status >= 500) return "Сервер не смог выполнить запрос. Попробуйте еще раз.";
+  if (!/[а-яё]/i.test(normalized) && /[a-z]/i.test(normalized)) return "Не удалось выполнить действие. Проверьте данные и попробуйте еще раз.";
+  return normalized || "Ошибка";
 }
 
 function escapeHtml(value) {

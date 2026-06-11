@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LOOPBACK_HOST = "127.0.0.1";
@@ -40,6 +42,14 @@ export function resolveLocalRuntimeLayout(options = {}) {
   };
 }
 
+export function resolveLocalRuntimeDataDir(app) {
+  return join(app.getPath("userData"), "runtime-data");
+}
+
+export function resolveLocalRuntimeEnvPath(app) {
+  return join(app.getPath("userData"), "runtime.env");
+}
+
 export function createLocalRuntimeManager(options) {
   const app = options?.app;
   const env = options?.env ?? process.env;
@@ -48,6 +58,7 @@ export function createLocalRuntimeManager(options) {
   const reservePort = options?.reservePort ?? reserveLoopbackPort;
   const checkServer = options?.checkServer;
   const processExecPath = options?.processExecPath ?? process.execPath;
+  const readRuntimeEnvFile = options?.readRuntimeEnvFile ?? readFile;
   const runtimeLayout = options?.runtimeLayout ?? resolveLocalRuntimeLayout({
     isPackaged: app?.isPackaged,
     resourcesPath: process.resourcesPath
@@ -90,19 +101,31 @@ export function createLocalRuntimeManager(options) {
     const webPort = await pickAvailablePort(preferredWebPort, [apiPort]);
     const serverUrl = `http://${LOOPBACK_HOST}:${webPort}`;
     const apiBase = `http://${LOOPBACK_HOST}:${apiPort}`;
-    const dataDir = join(app.getPath("userData"), "runtime-data");
+    const dataDir = resolveLocalRuntimeDataDir(app);
+    const runtimeEnv = await loadLocalRuntimeEnv(app, readRuntimeEnvFile, logger);
+    const sharedSpawnEnv = {
+      ...process.env,
+      ...env,
+      ...runtimeEnv
+    };
+    const managedRuntimeEnv = {
+      ELECTRON_RUN_AS_NODE: "1",
+      CARGORUN_RUNTIME_PROFILE: "local-dev",
+      CARGORUN_BIND_HOST: LOOPBACK_HOST,
+      CARGORUN_WEB_BIND_HOST: LOOPBACK_HOST,
+      CARGORUN_API_PORT: String(apiPort),
+      CARGORUN_WEB_PORT: String(webPort),
+      CARGORUN_PUBLIC_BASE_URL: apiBase,
+      CARGORUN_API_BASE: apiBase,
+      CARGORUN_WEB_ORIGIN: serverUrl,
+      CARGORUN_DATA_DIR: dataDir
+    };
 
     const apiChild = spawnRuntimeProcess("api", runtimeLayout.apiEntry, {
       cwd: runtimeLayout.runtimeRoot,
       env: {
-        ...process.env,
-        ...env,
-        ELECTRON_RUN_AS_NODE: "1",
-        CARGORUN_RUNTIME_PROFILE: "local-dev",
-        CARGORUN_BIND_HOST: LOOPBACK_HOST,
-        CARGORUN_API_PORT: String(apiPort),
-        CARGORUN_PUBLIC_BASE_URL: apiBase,
-        CARGORUN_WEB_ORIGIN: serverUrl,
+        ...sharedSpawnEnv,
+        ...managedRuntimeEnv,
         CARGORUN_CORE_STORE_MODE: "file",
         CARGORUN_MASTER_DATA_STORE_MODE: "file",
         CARGORUN_TMS_STORE_MODE: "file",
@@ -110,20 +133,14 @@ export function createLocalRuntimeManager(options) {
         CARGORUN_REPORT_JOBS_MODE: "in_process",
         CARGORUN_REPORT_JOBS_STORE: "file",
         CARGORUN_DOCUMENT_STORAGE_MODE: "local",
-        CARGORUN_OBJECT_STORAGE_MODE: "file",
-        CARGORUN_DATA_DIR: dataDir
+        CARGORUN_OBJECT_STORAGE_MODE: "file"
       }
     });
     const webChild = spawnRuntimeProcess("web", runtimeLayout.webEntry, {
       cwd: runtimeLayout.runtimeRoot,
       env: {
-        ...process.env,
-        ...env,
-        ELECTRON_RUN_AS_NODE: "1",
-        CARGORUN_RUNTIME_PROFILE: "local-dev",
-        CARGORUN_WEB_BIND_HOST: LOOPBACK_HOST,
-        CARGORUN_WEB_PORT: String(webPort),
-        CARGORUN_API_BASE: apiBase
+        ...sharedSpawnEnv,
+        ...managedRuntimeEnv
       }
     });
 
@@ -240,6 +257,24 @@ export async function reserveLoopbackPort(preferredPort, host = LOOPBACK_HOST) {
   });
 
   return port;
+}
+
+async function loadLocalRuntimeEnv(app, readRuntimeEnvFile, logger) {
+  if (!app?.getPath) return {};
+
+  const envPath = resolveLocalRuntimeEnvPath(app);
+
+  try {
+    const source = await readRuntimeEnvFile(envPath, "utf8");
+    return dotenv.parse(source);
+  } catch (error) {
+    if (error?.code === "ENOENT") return {};
+    logWarn(logger, "Desktop local runtime env file load failed", {
+      envPath,
+      message: error instanceof Error ? error.message : String(error)
+    });
+    return {};
+  }
 }
 
 async function waitForLocalRuntime(serverUrl, options) {

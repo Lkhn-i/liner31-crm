@@ -14,7 +14,7 @@ export async function routeMobileLogist(request: IncomingMessage, response: Serv
     const body = await readBodyOr400<MobileLogistLoginInput>(request, response);
     if (!body) return true;
     if (!body.email || !body.password) {
-      badRequest(response, "email and password are required");
+      badRequest(response, "Укажите логин и пароль.");
       return true;
     }
     if (!enforceRateLimit(request, response, "auth.login", body.email)) return true;
@@ -123,4 +123,3 @@ function sendMobileLogistError(response: ServerResponse, error: unknown) {
   }
   badRequest(response, error instanceof Error ? error.message : String(error));
 }
-

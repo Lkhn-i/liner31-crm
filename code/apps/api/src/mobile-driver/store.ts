@@ -81,7 +81,7 @@ export class MobileDriverStore {
 
   login(email: string, password: string, input: Pick<MobileLoginInput, "deviceId" | "deviceLabel"> = {}): MobileLoginResult {
     const user = this.core.verifyUserCredentials(email, password);
-    if (!user) throw new MobileDriverError("AUTH_FAILED", "Invalid credentials", 401);
+    if (!user) throw new MobileDriverError("AUTH_FAILED", "Неверный логин или пароль.", 401);
     if (!user.roleCodes.includes("driver") || !canUseMobileBundle(user.roleCodes, "driver")) {
       throw new MobileDriverError("MOBILE_DRIVER_ROLE_REQUIRED", "Only driver users can sign in to mobile driver app", 403);
     }
@@ -94,7 +94,7 @@ export class MobileDriverStore {
       deviceLabel: input.deviceLabel,
       mobileRoleBundle: "driver"
     });
-    if (!result) throw new MobileDriverError("AUTH_FAILED", "Invalid credentials", 401);
+    if (!result) throw new MobileDriverError("AUTH_FAILED", "Неверный логин или пароль.", 401);
     const actor = this.core.getActor(result.accessToken);
     if (!actor) throw new MobileDriverError("AUTH_FAILED", "Session was not created", 401);
     const profile = this.getDriverProfile(actor);

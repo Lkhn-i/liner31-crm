@@ -84,6 +84,79 @@ test("row import reports partial success with row errors", () => {
   assert.equal(job.errors[0]?.rowNumber, 2);
 });
 
+test("counterparty import upserts by external id and natural keys", () => {
+  const { master, actor } = actorPair();
+
+  const firstJob = master.importRows(actor, "counterparties", [
+    { name: "ООО Контроль Дублей", type: "carrier", inn: "7712345678", kpp: "770101001", externalSystem: "1c", externalId: "carrier-1" },
+    { name: "ООО Контроль Дублей обновлено", type: "carrier", inn: "7712345678", kpp: "770101001" },
+    { name: "ООО Контроль Дублей обновлено", type: "carrier", externalSystem: "1c", externalId: "carrier-1" }
+  ]);
+
+  const matches = master.listCounterparties(actor, true).filter((item) => item.inn === "7712345678");
+  const history = master.listCounterpartyHistory(actor, matches[0]!.id);
+
+  assert.equal(firstJob.status, "success");
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0]?.name, "ООО Контроль Дублей обновлено");
+  assert.equal(matches[0]?.externalIds["1c"], "carrier-1");
+  assert.equal(history.some((event) => event.action === "dedup_upserted"), true);
+  assert.throws(() => master.createCounterparty(actor, {
+    name: "ООО Другая карточка того же перевозчика",
+    type: "carrier",
+    inn: "7712345678",
+    kpp: "770101001"
+  }), /Duplicate counterparty/);
+});
+
+test("counterparty export can be imported repeatedly without uncontrolled duplicates", () => {
+  const { master, actor } = actorPair();
+  master.createCounterparty(actor, {
+    name: "ООО Экспортный Перевозчик",
+    type: "carrier",
+    externalIds: { erp: "carrier-export-1" }
+  });
+
+  const rows = master.exportRows(actor, "counterparties");
+  const first = master.importRows(actor, "counterparties", rows);
+  const second = master.importRows(actor, "counterparties", rows);
+  const matches = master.listCounterparties(actor, true).filter((item) => item.name === "ООО Экспортный Перевозчик");
+
+  assert.equal(first.status, "success");
+  assert.equal(second.status, "success");
+  assert.equal(matches.length, 1);
+});
+
+test("carrier card records history, block reasons and correction rules", () => {
+  const { master, actor } = actorPair();
+  const carrier = master.createCounterparty(actor, { name: "ООО История Перевозчика", type: "carrier" });
+  const target = master.createCounterparty(actor, { name: "ООО Целевая Карточка", type: "carrier" });
+
+  master.updateCounterparty(actor, carrier.id, { contactName: "Диспетчер" });
+  master.blockCarrier(actor, carrier.id, { code: "documents_expired", comment: "Истекла доверенность" });
+  master.addCarrierCorrectionRule(actor, carrier.id, {
+    kind: "duplicate_card",
+    action: "merge_into_existing",
+    targetCounterpartyId: target.id,
+    reason: "Ошибочно завели карточку по старому названию"
+  });
+  master.unblockCarrier(actor, carrier.id, { comment: "Документы обновлены" });
+
+  const updated = master.getCounterparty(actor, carrier.id);
+  const history = master.listCounterpartyHistory(actor, carrier.id).map((event) => event.action);
+
+  assert.equal(updated?.status, "active");
+  assert.equal(updated?.carrierProfile?.blockReasons[0]?.resolvedAt !== undefined, true);
+  assert.equal(updated?.carrierProfile?.correctionRules[0]?.targetCounterpartyId, target.id);
+  assert.deepEqual(history, [
+    "created",
+    "updated",
+    "carrier_blocked",
+    "carrier_correction_rule_added",
+    "carrier_unblocked"
+  ]);
+});
+
 test("export rows returns organization-scoped records", () => {
   const { master, actor } = actorPair();
 

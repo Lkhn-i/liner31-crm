@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalFileStorage } from "../src/core/file-storage.ts";
 import { FileObjectStorage } from "../src/core/object-storage.ts";
-import { FileCoreStorePersistence } from "../src/core/persistence.ts";
+import { FileCoreStorePersistence, type CoreStoreSnapshot } from "../src/core/persistence.ts";
 import { CoreStore } from "../src/core/store.ts";
 import { hasPermission } from "../src/core/policy.ts";
 
@@ -129,6 +129,31 @@ test("file-backed core store survives restart with users, sessions and flags", (
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("loading an existing core snapshot does not write it during startup", () => {
+  let snapshot: CoreStoreSnapshot | null = null;
+  const seedPersistence = {
+    load: () => null,
+    save: (nextSnapshot: CoreStoreSnapshot) => {
+      snapshot = structuredClone(nextSnapshot);
+    }
+  };
+  new CoreStore({ persistence: seedPersistence });
+  assert.ok(snapshot);
+
+  let saves = 0;
+  const existingPersistence = {
+    load: () => structuredClone(snapshot),
+    save: () => {
+      saves += 1;
+    }
+  };
+
+  const store = new CoreStore({ persistence: existingPersistence });
+  assert.equal(saves, 0);
+  assert.ok(store.login("admin@demo.local", "demo-admin-123"));
+  assert.equal(saves > 0, true);
 });
 
 test("file-backed object storage keeps uploaded file content across restart", () => {

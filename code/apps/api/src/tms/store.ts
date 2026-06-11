@@ -69,6 +69,12 @@ export class TmsStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  listOrdersByCarrier(actor: Actor, carrierCounterpartyId: string) {
+    return this.listOrders(actor)
+      .filter((order) => order.carrierCounterpartyId === carrierCounterpartyId)
+      .map(clone);
+  }
+
   getOrder(actor: Actor, orderId: string): OrderDetails | null {
     const order = this.orders.get(orderId);
     if (!order || order.organizationId !== actor.organization.id) return null;
@@ -77,6 +83,7 @@ export class TmsStore {
 
   createOrder(actor: Actor, input: CreateOrderInput) {
     this.formPolicy?.assertOrder(actor, input, { mode: "create" });
+    if (input.carrierCounterpartyId) this.assertCarrierCounterparty(actor, input.carrierCounterpartyId);
     const at = nowIso();
     const order: Order = {
       id: createId("ord"),
@@ -85,6 +92,7 @@ export class TmsStore {
       source: input.source ?? "manual",
       status: "draft",
       customerId: input.customerId,
+      carrierCounterpartyId: input.carrierCounterpartyId,
       responsibleUserId: input.responsibleUserId ?? actor.user.id,
       plannedStartAt: input.plannedStartAt,
       plannedEndAt: input.plannedEndAt,
@@ -115,6 +123,7 @@ export class TmsStore {
     const nextOrderInput: Partial<CreateOrderInput> & { cargo?: Partial<OrderCargo> } = {
       number: patch.number ?? order.number,
       customerId: patch.customerId ?? order.customerId,
+      carrierCounterpartyId: patch.carrierCounterpartyId ?? order.carrierCounterpartyId,
       responsibleUserId: patch.responsibleUserId ?? order.responsibleUserId,
       plannedStartAt: patch.plannedStartAt ?? order.plannedStartAt,
       plannedEndAt: patch.plannedEndAt ?? order.plannedEndAt,
@@ -128,6 +137,10 @@ export class TmsStore {
       order.number = patch.number;
     }
     if (patch.customerId !== undefined) order.customerId = patch.customerId;
+    if (patch.carrierCounterpartyId !== undefined) {
+      if (patch.carrierCounterpartyId) this.assertCarrierCounterparty(actor, patch.carrierCounterpartyId);
+      order.carrierCounterpartyId = patch.carrierCounterpartyId;
+    }
     if (patch.responsibleUserId !== undefined) order.responsibleUserId = patch.responsibleUserId;
     if (patch.plannedStartAt !== undefined) order.plannedStartAt = patch.plannedStartAt;
     if (patch.plannedEndAt !== undefined) order.plannedEndAt = patch.plannedEndAt;
@@ -169,6 +182,7 @@ export class TmsStore {
     const copied = this.createOrder(actor, {
       source: source.source,
       customerId: source.customerId,
+      carrierCounterpartyId: source.carrierCounterpartyId,
       responsibleUserId: actor.user.id,
       plannedStartAt: source.plannedStartAt,
       plannedEndAt: source.plannedEndAt,
@@ -458,6 +472,16 @@ export class TmsStore {
 
   private assertAssignable(result: { ok: boolean; code: string; message: string }) {
     if (!result.ok) throw new TmsError(result.code, result.message, 409);
+  }
+
+  private assertCarrierCounterparty(actor: Actor, counterpartyId: string) {
+    const counterparty = this.masterData.getCounterparty(actor, counterpartyId, true);
+    if (!counterparty) throw new TmsError("ORDER_CARRIER_NOT_FOUND", "Carrier counterparty not found", 404);
+    if (counterparty.type !== "carrier") throw new TmsError("ORDER_CARRIER_TYPE_INVALID", "Carrier counterparty must have carrier type", 409);
+    if (counterparty.status === "archived") throw new TmsError("ORDER_CARRIER_ARCHIVED", "Archived carrier cannot be assigned to order", 409);
+    if (counterparty.status === "blocked" || this.masterData.listActiveCarrierBlockReasons(actor, counterparty.id).length > 0) {
+      throw new TmsError("ORDER_CARRIER_BLOCKED", "Blocked carrier cannot be assigned to order", 409);
+    }
   }
 
   private findVehicleConflict(actor: Actor, order: Order, vehicleId: string) {

@@ -48,7 +48,7 @@ export async function readObjectBodyOr400<T extends object>(request: IncomingMes
   try {
     const body = await readJsonBody<unknown>(request);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      badRequest(response, "Request body must be a JSON object");
+      badRequest(response, "Запрос должен быть передан в корректном формате.");
       return null;
     }
     return body as T;
@@ -71,7 +71,7 @@ export function notFound(request: IncomingMessage, response: ServerResponse) {
   sendJson(response, 404, {
     error: {
       code: "NOT_FOUND",
-      message: `Route not found: ${request.method} ${request.url}`
+      message: "Такого адреса в приложении нет."
     }
   });
 }
@@ -80,7 +80,7 @@ export function methodNotAllowed(response: ServerResponse) {
   sendJson(response, 405, {
     error: {
       code: "METHOD_NOT_ALLOWED",
-      message: "Method is not allowed for this route"
+      message: "Это действие недоступно для выбранного адреса."
     }
   });
 }
@@ -101,7 +101,7 @@ export function isRequestBodyTooLargeError(error: unknown): error is RequestBody
   return error instanceof RequestBodyTooLargeError;
 }
 
-export function payloadTooLarge(response: ServerResponse, message = "Request body is too large") {
+export function payloadTooLarge(response: ServerResponse, message = "В запросе слишком много данных.") {
   sendJson(response, 413, {
     error: {
       code: "PAYLOAD_TOO_LARGE",
@@ -115,7 +115,7 @@ export function sendBodyReadError(response: ServerResponse, error: unknown) {
     payloadTooLarge(response, error.message);
     return;
   }
-  badRequest(response, "Request body must be valid JSON");
+  badRequest(response, "Запрос должен быть передан в корректном формате.");
 }
 
 function applyCommonSecurityHeaders(response: ServerResponse) {
@@ -130,7 +130,7 @@ function resolveBodyLimitBytes() {
 
 class RequestBodyTooLargeError extends Error {
   constructor(limitBytes: number) {
-    super(`Request body exceeds ${limitBytes} bytes`);
+    super(`В запросе слишком много данных. Максимальный размер: ${limitBytes} байт.`);
     this.name = "RequestBodyTooLargeError";
   }
 }

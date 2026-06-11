@@ -5,7 +5,7 @@
 ## Структура
 
 - `code/` - весь исполняемый код проекта.
-- `assignment/` - ТЗ, постановка и история этапов.
+- `assignment/` - product vision, ТЗ, постановка и история этапов.
 - `research/` - анализ исходного шаблона CargoRun, источники и отчеты изучения.
 - `artifacts/` - проверочные скриншоты и выводы инструментов.
 
@@ -14,7 +14,9 @@ Tree-Oriented карта: [TREE.md](TREE.md).
 
 ## Целевая Модель
 
-Следующий архитектурный контур: локальный сервер компании в LAN хранит базу, документы и фоновые задачи, а сотрудники работают через web/mobile и устанавливаемый desktop-клиент поверх единого API.
+Каноническое продуктовое видение: [Liner31 Product Vision](assignment/LINER31_PRODUCT_VISION.md).
+
+Следующий архитектурный контур: локальный сервер компании в LAN хранит базу, документы и фоновые задачи, а сотрудники работают через web/mobile и устанавливаемые macOS/Windows desktop-клиенты поверх единого API.
 
 Подробнее: [LAN Server and Desktop Clients](code/docs/LAN_DESKTOP_ARCHITECTURE.md).
 Офисный runtime: [Office Server Runtime](code/docs/OFFICE_SERVER_RUNTIME.md).

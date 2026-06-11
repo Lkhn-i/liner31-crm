@@ -1,6 +1,76 @@
-import type { CorePermission, RoleCode } from "../../../../packages/shared/src/contracts.ts";
+import type { CorePermission, FixedRoleCode, RoleCode } from "../../../../packages/shared/src/contracts.ts";
+import { isFixedRoleCode } from "../../../../packages/shared/src/contracts.ts";
+import type { Role } from "./types.ts";
 
-export const rolePermissions: Record<RoleCode, CorePermission[]> = {
+const executiveDirectorPermissions: CorePermission[] = [
+  "organizations.read",
+  "users.read",
+  "audit.read",
+  "notifications.read",
+  "communications.read",
+  "crm.read",
+  "crm.reports",
+  "start.read",
+  "fuel.read",
+  "fuel.reports",
+  "master_data.read",
+  "orders.read",
+  "routes.read",
+  "tracking.read",
+  "execution.read",
+  "planning.read",
+  "fms.read",
+  "loads.read",
+  "documents.read",
+  "finance.read",
+  "finance.export",
+  "reports.read",
+  "support.read"
+];
+
+const accountingAssistantPermissions: CorePermission[] = [
+  "organizations.read",
+  "orders.read",
+  "start.read",
+  "master_data.read",
+  "routes.read",
+  "execution.read",
+  "documents.read",
+  "documents.generate",
+  "documents.manage",
+  "files.read",
+  "files.upload",
+  "finance.read",
+  "reports.read",
+  "notifications.read",
+  "communications.read",
+  "crm.read",
+  "loads.read"
+];
+
+const mechanicPermissions: CorePermission[] = [
+  "organizations.read",
+  "orders.read",
+  "routes.read",
+  "tracking.read",
+  "execution.read",
+  "planning.read",
+  "fms.read",
+  "fms.manage",
+  "fms.release",
+  "fms.request",
+  "fms.evidence",
+  "master_data.read",
+  "documents.read",
+  "files.read",
+  "files.upload",
+  "reports.read",
+  "notifications.read",
+  "communications.read",
+  "loads.read"
+];
+
+export const rolePermissions: Record<FixedRoleCode, CorePermission[]> = {
   system_admin: [
     "admin_platform.read",
     "admin_platform.manage",
@@ -18,6 +88,9 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "notifications.manage",
     "communications.read",
     "communications.manage",
+    "crm.read",
+    "crm.manage",
+    "crm.reports",
     "feature_flags.read",
     "feature_flags.manage",
     "start.read",
@@ -97,6 +170,9 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "notifications.manage",
     "communications.read",
     "communications.manage",
+    "crm.read",
+    "crm.manage",
+    "crm.reports",
     "feature_flags.read",
     "feature_flags.manage",
     "start.read",
@@ -163,6 +239,9 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "integrations.manage",
     "support.read"
   ],
+  executive: executiveDirectorPermissions,
+  director: executiveDirectorPermissions,
+  executive_director: executiveDirectorPermissions,
   logistician: [
     "organizations.read",
     "start.read",
@@ -216,6 +295,9 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "notifications.read",
     "communications.read",
     "communications.manage",
+    "crm.read",
+    "crm.manage",
+    "crm.reports",
     "master_data.read",
     "master_data.manage",
     "master_data.import",
@@ -223,7 +305,6 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "reports.read"
   ],
   senior_logistician: [
-    "admin_platform.read",
     "organizations.read",
     "users.read",
     "start.read",
@@ -331,16 +412,22 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "reports.read",
     "notifications.read",
     "communications.read",
+    "crm.read",
+    "crm.reports",
     "loads.read"
   ],
+  accounting_assistant: accountingAssistantPermissions,
+  finance_assistant: accountingAssistantPermissions,
   manager: [
-    "admin_platform.read",
     "organizations.read",
     "users.read",
     "users.create",
     "orders.read",
     "tracking.read",
     "master_data.read",
+    "crm.read",
+    "crm.manage",
+    "crm.reports",
     "start.read",
     "fuel.read",
     "fuel.reports",
@@ -357,6 +444,8 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
     "mobile_manager.read",
     "mobile_manager.push"
   ],
+  mechanic: mechanicPermissions,
+  fleet_mechanic: mechanicPermissions,
   integration_user: [
     "orders.read",
     "routes.read",
@@ -389,26 +478,59 @@ export const rolePermissions: Record<RoleCode, CorePermission[]> = {
   ]
 };
 
-export function mergeRolePermissions(roleCodes: RoleCode[]): CorePermission[] {
-  return [...new Set(roleCodes.flatMap((roleCode) => rolePermissions[roleCode] ?? []))].sort();
+export function mergeRolePermissions(roleCodes: RoleCode[], availableRoles: Role[] = []): CorePermission[] {
+  const rolesByCode = new Map(availableRoles.map((role) => [role.code, role]));
+  return [...new Set(roleCodes.flatMap((roleCode) => {
+    const role = rolesByCode.get(roleCode);
+    if (role?.status === "active") return role.permissions;
+    if (isFixedRoleCode(roleCode)) return rolePermissions[roleCode] ?? [];
+    return [];
+  }))].sort();
 }
 
 export function hasPermission(permissions: CorePermission[], permission: CorePermission) {
   return permissions.includes(permission);
 }
 
-const assignableEmployeeRoleCodes: RoleCode[] = [
+const organizationAssignableRoleCodes: FixedRoleCode[] = [
+  "executive",
+  "director",
+  "executive_director",
   "logistician",
   "senior_logistician",
   "driver",
   "accountant",
-  "manager"
+  "accounting_assistant",
+  "finance_assistant",
+  "manager",
+  "mechanic",
+  "fleet_mechanic",
+  "support"
 ];
 
-export function canAssignRoleCodes(actorRoleCodes: RoleCode[], targetRoleCodes: RoleCode[]) {
+const managerAssignableRoleCodes: FixedRoleCode[] = [
+  "logistician",
+  "senior_logistician",
+  "driver",
+  "accountant",
+  "accounting_assistant",
+  "finance_assistant",
+  "manager",
+  "mechanic",
+  "fleet_mechanic"
+];
+
+export function canAssignRoleCodes(actorRoleCodes: RoleCode[], targetRoleCodes: RoleCode[], availableRoles: Role[] = []) {
   if (actorRoleCodes.includes("system_admin")) return true;
-  if (actorRoleCodes.includes("organization_admin") || actorRoleCodes.includes("manager")) {
-    return targetRoleCodes.every((roleCode) => assignableEmployeeRoleCodes.includes(roleCode));
+  if (actorRoleCodes.includes("organization_admin")) {
+    return targetRoleCodes.every((roleCode) => {
+      if (isFixedRoleCode(roleCode)) return organizationAssignableRoleCodes.includes(roleCode);
+      const role = availableRoles.find((item) => item.code === roleCode);
+      return role?.kind === "custom" && role.status === "active";
+    });
+  }
+  if (actorRoleCodes.includes("manager")) {
+    return targetRoleCodes.every((roleCode) => isFixedRoleCode(roleCode) && managerAssignableRoleCodes.includes(roleCode));
   }
   return false;
 }

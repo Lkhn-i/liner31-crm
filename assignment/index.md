@@ -1,11 +1,12 @@
 # Assignment Index
 
-`assignment/` хранит постановку задачи, ТЗ и историю реализации по этапам. Здесь нет исполняемого runtime-кода.
+`assignment/` хранит product vision, постановку задачи, ТЗ и историю реализации по этапам. Здесь нет исполняемого runtime-кода.
 
 ## Содержимое
 
 ```text
 assignment
+├── LINER31_PRODUCT_VISION.md
 ├── CARGORUN_DEVELOPMENT_TZ.md
 └── stages
     ├── stage_00_preproject
@@ -15,6 +16,7 @@ assignment
 
 ## Быстрые Входы
 
+- [Liner31 Product Vision](LINER31_PRODUCT_VISION.md)
 - [ТЗ и этапы разработки](CARGORUN_DEVELOPMENT_TZ.md)
 - [Дорожная карта довнедрения по коду и Research](IMPLEMENTATION_ROADMAP_FROM_CODE_AND_RESEARCH.md)
 - [Этап 19. Runtime Hardening](stages/stage_19_runtime_hardening/README.md)
@@ -44,6 +46,6 @@ assignment
 
 ## Правила
 
-- Новые требования и решения фиксируются здесь.
+- Каноническое product vision и новые требования фиксируются здесь.
 - Новый runtime-код пишется в `../code/`.
 - Если требование становится реализованным API, рядом обновляется документация в `../code/docs/`.

@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   InMemorySessionStore,
   ProxyBodyTooLargeError,
   clearCookie,
+  contentTypeForPath,
   parseCookies,
   readRequestBody,
   resolveBodyLimitBytes,
@@ -28,16 +30,11 @@ const port = Number(process.env.CARGORUN_MOBILE_PORT ?? 4300);
 const runtimeProfile = resolveRuntimeProfile();
 const host = process.env.CARGORUN_MOBILE_BIND_HOST ?? process.env.CARGORUN_BIND_HOST ?? defaultBindHostForProfile(runtimeProfile);
 const apiBase = resolveClientApiBase(process.env, runtimeProfile);
-const publicDir = resolve(process.cwd(), "apps/mobile/public");
+const serverDir = dirname(fileURLToPath(import.meta.url));
+const publicDir = resolve(serverDir, "public");
 const secureCookies = process.env.CARGORUN_SECURE_COOKIES === "true";
 const maxProxyBodyBytes = resolveBodyLimitBytes(process.env);
 const sessionStore = new InMemorySessionStore<MobileShellSession>();
-
-const contentTypes: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8"
-};
 
 const loginPathToMode: Record<string, MobileMode> = {
   "/api/v1/mobile/auth/login": "driver",
@@ -76,15 +73,15 @@ const server = createServer(async (request, response) => {
 
   const filePath = resolvePublicPath(publicDir, url.pathname === "/" ? "/index.html" : url.pathname);
   if (!filePath) {
-    writeResponse(response, 404, "Not found");
+    writeResponse(response, 404, "Страница не найдена.");
     return;
   }
 
   try {
     const content = await readFile(filePath);
-    writeResponse(response, 200, content, contentTypes[extname(filePath)] ?? "application/octet-stream");
+    writeResponse(response, 200, content, contentTypeForPath(filePath));
   } catch {
-    writeResponse(response, 404, "Not found");
+    writeResponse(response, 404, "Файл не найден.");
   }
 });
 
@@ -112,11 +109,11 @@ async function handleApi(request: IncomingMessage, response: ServerResponse, url
     }
 
     writeJson(response, 502, {
-      error: {
-        code: "API_PROXY_FAILED",
-        message: error instanceof Error ? error.message : "API proxy request failed"
-      }
-    });
+        error: {
+          code: "API_PROXY_FAILED",
+          message: error instanceof Error && error.message ? error.message : "Не удалось связаться с сервером приложения."
+        }
+      });
   }
 }
 
@@ -149,7 +146,7 @@ async function handleLogout(request: IncomingMessage, response: ServerResponse) 
     writeJson(response, 400, {
       error: {
         code: "BAD_REQUEST",
-        message: "mode is required"
+        message: "Не выбран режим мобильного входа."
       }
     });
     return;

@@ -43,19 +43,6 @@ export function formatEventAction(value) {
   return key.replaceAll(".", " ").replaceAll("_", " ");
 }
 
-export function sanitizeApiPayload(value) {
-  if (Array.isArray(value)) return value.map((item) => sanitizeApiPayload(item));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, sanitizeApiPayload(entry)]));
-  }
-  if (typeof value === "string") {
-    const cleaned = cleanOperationalText(value);
-    const label = displayLabel(cleaned);
-    return label !== cleaned ? label : cleaned;
-  }
-  return value;
-}
-
 export function statusTone(value) {
   if (["active", "completed", "approved", "paid", "signed", "enabled", "success", "connected", "on_time", "accepted", "resolved", "free", "available_until", "delivered", "sent", "available", "winner", "selected", "carrier_selected", "converted", "assigned", "released", "passed", "replayed", "read"].includes(value)) return "success";
   if (["warning", "draft", "queued", "pending", "at_risk", "ready", "busy", "service_window", "partial_success", "maintenance", "planned", "in_work", "in_progress", "in_transit", "titles_prepared", "created", "searching_transport", "responses_received", "shortlisted", "reserved", "auction_bid", "price_offer", "open", "in_service", "quality_check", "paused", "sent_stub", "suppressed_quiet_hours", "trial", "trialing", "grace"].includes(value)) return "warning";

@@ -71,6 +71,84 @@ export type Coupling = {
 
 export type CounterpartyType = "customer" | "shipper" | "consignee" | "carrier" | "supplier";
 
+export type CounterpartyChangeAction =
+  | "created"
+  | "updated"
+  | "archived"
+  | "dedup_upserted"
+  | "carrier_blocked"
+  | "carrier_unblocked"
+  | "carrier_quality_recalculated"
+  | "carrier_correction_rule_added";
+
+export type CounterpartyChangeEvent = {
+  id: string;
+  organizationId: string;
+  counterpartyId: string;
+  actorUserId: string;
+  action: CounterpartyChangeAction;
+  changes: Record<string, { from: unknown; to: unknown }>;
+  payload: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type CarrierBlockReasonCode =
+  | "documents_expired"
+  | "payment_risk"
+  | "quality_incidents"
+  | "manual_compliance"
+  | "duplicate_card"
+  | "other";
+
+export type CarrierBlockReason = {
+  id: string;
+  code: CarrierBlockReasonCode;
+  comment?: string;
+  createdByUserId: string;
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedByUserId?: string;
+  resolutionComment?: string;
+};
+
+export type CarrierCorrectionRuleKind =
+  | "duplicate_card"
+  | "wrong_legal_entity"
+  | "wrong_type"
+  | "bad_import"
+  | "manual_cleanup";
+
+export type CarrierCorrectionRuleAction =
+  | "merge_into_existing"
+  | "archive_duplicate"
+  | "convert_type"
+  | "keep_with_note";
+
+export type CarrierCorrectionRule = {
+  id: string;
+  kind: CarrierCorrectionRuleKind;
+  action: CarrierCorrectionRuleAction;
+  targetCounterpartyId?: string;
+  reason: string;
+  createdByUserId: string;
+  createdAt: string;
+  appliedAt?: string;
+};
+
+export type CarrierQualityScoreSnapshot = {
+  score: number;
+  grade: "A" | "B" | "C" | "D" | "BLOCKED";
+  calculatedAt: string;
+  reasons: string[];
+  metrics: Record<string, number>;
+};
+
+export type CarrierProfileState = {
+  blockReasons: CarrierBlockReason[];
+  correctionRules: CarrierCorrectionRule[];
+  qualityScore?: CarrierQualityScoreSnapshot;
+};
+
 export type Counterparty = BaseMasterEntity & {
   name: string;
   inn?: string;
@@ -78,6 +156,7 @@ export type Counterparty = BaseMasterEntity & {
   type: CounterpartyType;
   contactName?: string;
   contactPhone?: string;
+  carrierProfile?: CarrierProfileState;
 };
 
 export type Address = {

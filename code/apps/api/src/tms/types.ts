@@ -20,6 +20,7 @@ export type Order = {
   source: "manual" | "erp" | "api" | "excel";
   status: OrderStatus;
   customerId?: string;
+  carrierCounterpartyId?: string;
   responsibleUserId?: string;
   plannedStartAt?: string;
   plannedEndAt?: string;
@@ -97,6 +98,7 @@ export type CreateOrderInput = {
   number?: string;
   source?: Order["source"];
   customerId?: string;
+  carrierCounterpartyId?: string;
   responsibleUserId?: string;
   plannedStartAt?: string;
   plannedEndAt?: string;

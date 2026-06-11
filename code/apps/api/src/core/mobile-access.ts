@@ -1,11 +1,11 @@
-import type { CorePermission, RoleCode } from "../../../../packages/shared/src/contracts.ts";
+import type { RoleCode } from "../../../../packages/shared/src/contracts.ts";
 
-export const mobileClientKinds = ["mobile_driver", "mobile_logist", "mobile_manager"] as const;
+const mobileClientKinds = ["mobile_driver", "mobile_logist", "mobile_manager"] as const;
 export type MobileClientKind = typeof mobileClientKinds[number];
 export type SessionClientType = "web" | "desktop" | MobileClientKind;
 export type SessionClientFamily = "web" | "desktop" | "mobile";
 
-export const mobileRoleBundles = ["driver", "logist", "manager"] as const;
+const mobileRoleBundles = ["driver", "logist", "manager"] as const;
 export type MobileRoleBundle = typeof mobileRoleBundles[number];
 
 type SessionLifetime = {
@@ -17,12 +17,6 @@ const bundleRoles: Record<MobileRoleBundle, RoleCode[]> = {
   driver: ["driver", "organization_admin", "system_admin"],
   logist: ["logistician", "senior_logistician", "organization_admin", "system_admin"],
   manager: ["manager", "organization_admin", "system_admin"]
-};
-
-const bundlePermissions: Record<MobileRoleBundle, CorePermission> = {
-  driver: "mobile_driver.read",
-  logist: "mobile_logist.read",
-  manager: "mobile_manager.read"
 };
 
 const clientBundleMap: Record<MobileClientKind, MobileRoleBundle> = {
@@ -55,10 +49,6 @@ export function clientFamilyForSessionClient(clientType?: SessionClientType): Se
   if (clientType === "desktop") return "desktop";
   if (isMobileClientKind(clientType)) return "mobile";
   return "web";
-}
-
-export function requiredPermissionForMobileBundle(bundle: MobileRoleBundle) {
-  return bundlePermissions[bundle];
 }
 
 export function canUseMobileBundle(roleCodes: RoleCode[], bundle: MobileRoleBundle) {

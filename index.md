@@ -7,7 +7,7 @@
 ```text
 liner31-crm
 ├── code            # единый runtime-монорепозиторий: API, worker, web, mobile, desktop
-├── assignment      # ТЗ, этапные материалы, acceptance-чеклисты
+├── assignment      # product vision, ТЗ, этапные материалы, acceptance-чеклисты
 ├── research        # анализ исходного шаблона CargoRun, источники, raw-материалы, real-access отчеты
 └── artifacts       # скриншоты, Playwright-выводы и прочие проверочные артефакты
 ```
@@ -35,6 +35,7 @@ liner31-crm
 
 ## Главные документы
 
+- [Liner31 Product Vision](assignment/LINER31_PRODUCT_VISION.md)
 - [ТЗ и этапы разработки](assignment/CARGORUN_DEVELOPMENT_TZ.md)
 - [Полный список функций CargoRun](research/CARGORUN_FULL_FUNCTIONS.md)
 - [Интеграции CargoRun](research/CARGORUN_INTEGRATIONS.md)
@@ -97,7 +98,7 @@ liner31-crm
 ## Tree-Oriented Правила
 
 - `code/` владеет исполняемым кодом. Все runtime-изменения идут только туда.
-- `assignment/` владеет ТЗ, этапами, acceptance-историей и постановками.
+- `assignment/` владеет product vision, ТЗ, этапами, acceptance-историей и постановками.
 - `research/` владеет источниками, аналитикой и отчетами изучения исходного шаблона CargoRun.
 - `artifacts/` владеет проверочными скриншотами и временными выводами инструментов.
 - Runtime-модули внутри `code/apps/api/src` общаются только через публичные `types`, `store` и `routes` своего узла.

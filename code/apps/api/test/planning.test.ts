@@ -233,7 +233,7 @@ test("planning HTTP routes expose board, events and recommendation decisions", a
     expectedStatus: 403
   });
 
-  assert.equal(version.data.stage, "stage_32_public_api_contract");
+  assert.equal(version.data.stage, "stage_36_fns_registry_desktop_packaging");
   assert.equal(serviceWindow.data.vehicleId, vehicleId);
   assert.equal(order.data.order.id.length > 0, true);
   assert.equal(recommendations.data.data[0].orderId, order.data.order.id);

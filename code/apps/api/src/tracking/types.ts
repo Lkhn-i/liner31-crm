@@ -22,13 +22,16 @@ export type Tracker = {
 };
 
 export type ProviderConnectionStatus = "draft" | "active" | "error" | "disabled";
+export type MonitoringProviderAuthType = "api_token" | "login_password" | "oauth";
 
 export type MonitoringProviderConnection = {
   id: string;
   organizationId: string;
   provider: string;
+  providerVariant?: string;
   name: string;
   baseUrl?: string;
+  authType?: MonitoringProviderAuthType;
   username?: string;
   credentialsRef?: string;
   status: ProviderConnectionStatus;
@@ -41,10 +44,13 @@ export type MonitoringProviderConnection = {
 
 export type MonitoringProviderConnectionInput = {
   provider?: string;
+  providerVariant?: string;
   name?: string;
   baseUrl?: string;
+  authType?: MonitoringProviderAuthType;
   username?: string;
   password?: string;
+  token?: string;
   status?: ProviderConnectionStatus;
 };
 
@@ -245,6 +251,62 @@ export type VehicleConnectionStatus = {
   sensorCount: number;
   diagnosticsCount: number;
   message: string;
+};
+
+export type VehicleFleetLocation = {
+  vehicle: {
+    id: string;
+    plateNumber: string;
+    brand?: string;
+    model?: string;
+    vehicleType?: string;
+    status: string;
+  };
+  latestPoint?: TelemetryPoint;
+  connectionStatus: VehicleConnectionStatus;
+  tracker?: {
+    id: string;
+    provider: string;
+    externalId: string;
+    label: string;
+  };
+  driver?: {
+    id: string;
+    fullName: string;
+    phone?: string;
+  };
+  trailer?: {
+    id: string;
+    plateNumber: string;
+    trailerType?: string;
+  };
+  activeOrder?: {
+    id: string;
+    number: string;
+    status: string;
+    cargoName?: string;
+    customerId?: string;
+    plannedEndAt?: string;
+  };
+  destination?: {
+    addressText: string;
+    lat?: number;
+    lon?: number;
+  };
+  movement: {
+    remainingKm?: number;
+    remainingMin?: number;
+    etaAt?: string;
+    speedKmh?: number;
+    fuelPercent?: number;
+    fuelEnough?: boolean;
+    source: "provider_route" | "telemetry_projection" | "schedule" | "unknown";
+  };
+  sensors: Array<{
+    key: string;
+    label: string;
+    value: SensorValue;
+  }>;
 };
 
 export interface MonitoringAdapter {

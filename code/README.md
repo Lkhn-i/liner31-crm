@@ -24,6 +24,17 @@ npm run migrate:list
 npm run dev:api
 ```
 
+If system `node` / `npm` is broken but a bundled Codex Node is available, run root check scripts without `npm`:
+
+```bash
+CODEX_NODE=/path/to/codex-primary-runtime/dependencies/node/bin/node
+"$CODEX_NODE" tools/codex-check.mjs lint
+"$CODEX_NODE" tools/codex-check.mjs test
+"$CODEX_NODE" tools/codex-check.mjs db:verify
+```
+
+`tools/codex-check.mjs` is intentionally limited to root verification scripts and refuses nested `npm run ...` recursion.
+
 API defaults:
 
 - API: `http://localhost:4100`

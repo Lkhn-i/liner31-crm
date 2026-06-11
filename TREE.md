@@ -2,7 +2,7 @@
 
 ## Root Goal
 
-Собрать учебную платформу Liner31 CRM с четким разделением runtime-кода, задания, исследований и артефактов. Целевая эксплуатационная модель: локальный сервер в сети компании хранит данные и документы, а сотрудники работают через web/mobile/desktop-клиенты поверх единого API.
+Собрать учебную платформу Liner31 CRM с четким разделением runtime-кода, задания, исследований и артефактов. Целевая продуктовая модель: полноценная CRM/TMS для транспортной компании, где локальный сервер в сети компании хранит данные и документы, а сотрудники работают через web/mobile/desktop-клиенты поверх единого API.
 
 ## Current Project Tree
 
@@ -21,6 +21,7 @@ liner31-crm
 │   ├── tools
 │   └── docs
 ├── assignment
+│   ├── LINER31_PRODUCT_VISION.md
 │   ├── CARGORUN_DEVELOPMENT_TZ.md
 │   └── stages
 ├── research
@@ -39,7 +40,7 @@ code
 │   ├── api          # LAN/cloud HTTP API and domain owner
 │   ├── worker       # server-side background jobs
 │   ├── web          # browser operator cabinet
-│   ├── mobile       # driver mobile shell
+│   ├── mobile       # role-based mobile shell: driver, logist, manager and future field roles
 │   └── desktop      # Electron installed employee client over web/API contracts
 ├── packages
 │   └── shared       # contracts shared by clients and server
@@ -93,12 +94,13 @@ Invariants:
 
 ### `code/apps/mobile`
 
-Purpose: водительский mobile shell и mobile-specific flows.  
+Purpose: role-based mobile shell для водителя, логиста, руководителя и будущих полевых ролей.
 Public interface: mobile UI, mobile API proxy, offline queue where documented.  
 Invariants:
 
 - mobile использует те же server-side права и lifecycle rules;
-- LAN/desktop изменения не ломают водительский сценарий.
+- LAN/desktop изменения не ломают mobile-сценарии;
+- mobile не становится source of truth для orders, documents, telemetry или FMS state.
 
 ### `code/apps/desktop`
 
@@ -142,11 +144,12 @@ Invariants:
 ### `assignment`
 
 Purpose: постановка, ТЗ, этапы и acceptance-история.  
-Public interface: `CARGORUN_DEVELOPMENT_TZ.md`, stage README, acceptance чеклисты.  
+Public interface: `LINER31_PRODUCT_VISION.md`, `CARGORUN_DEVELOPMENT_TZ.md`, stage README, acceptance чеклисты.
 Dependencies: ссылается на `code/` и `research/`.  
 Invariants:
 
 - не содержит исполняемый runtime-код;
+- product vision фиксируется здесь как канонический источник продуктового направления;
 - этапы являются историей, а не архитектурными boundaries кода.
 
 ### `research`

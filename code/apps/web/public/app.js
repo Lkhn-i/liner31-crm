@@ -1,7 +1,7 @@
 import { createRegistryConfigs, monitoringProviderCatalog, reportPathMap, roleCatalog, storageKeys } from "./app-catalogs.js";
-import { cleanOperationalText, displayLabel, escapeAttribute, escapeHtml, formatEventAction, renderStatusBadge, sanitizeApiPayload, statusTone } from "./app-display.js";
-import { createEmptyAdminPlatformState, createEmptyFmsState, createEmptyIntegrationsState, createEmptyLoadsState, createEmptyOrderWorkspace, createEmptyStartState, createEmptySupportState, normalizeAdminPlatformState, normalizeFmsState, normalizeStartState, normalizeSupportState } from "./app-state.js";
-import { buildQuery, compactObject, compactText, formatDateTime, formatMoney, normalizeError, parseCsvList, readConfiguredForm, sanitizeLogPayload, toDateInputValue, toDateTimeLocal, toIsoValue, toNumber } from "./app-utils.js";
+import { cleanOperationalText, displayLabel, escapeAttribute, escapeHtml, formatEventAction, renderStatusBadge, statusTone } from "./app-display.js";
+import { createEmptyAdminPlatformState, createEmptyCommercialOfficeState, createEmptyFmsState, createEmptyIntegrationsState, createEmptyLoadsState, createEmptyOrderWorkspace, createEmptyStartState, createEmptySupportState, normalizeAdminPlatformState, normalizeCommercialOfficeState, normalizeFmsState, normalizeStartState, normalizeSupportState } from "./app-state.js";
+import { buildQuery, compactObject, compactText, formatDateTime, formatMoney, parseCsvList, readConfiguredForm, toDateInputValue, toDateTimeLocal, toDateValue, toIsoValue, toNumber } from "./app-utils.js";
 import { createSessionClient } from "./session-client.js";
 
 const registryConfigs = createRegistryConfigs({
@@ -11,12 +11,82 @@ const registryConfigs = createRegistryConfigs({
   statusTone
 });
 
-const assignableEmployeeRoleCodes = new Set(["logistician", "senior_logistician", "driver", "accountant", "manager"]);
+const defaultMapConfig = Object.freeze({
+  provider: "",
+  enabled: false,
+  apiKey: "",
+  lang: "ru_RU",
+  scriptUrl: "https://api-maps.yandex.ru/v3/",
+  csp: true
+});
+
+const monitoringMapRuntime = {
+  scriptKey: "",
+  scriptPromise: null,
+  map: null,
+  container: null,
+  markers: [],
+  requestId: 0
+};
+
+const organizationAssignableRoleCodes = new Set([
+  "executive",
+  "director",
+  "executive_director",
+  "logistician",
+  "senior_logistician",
+  "driver",
+  "accountant",
+  "accounting_assistant",
+  "finance_assistant",
+  "manager",
+  "mechanic",
+  "fleet_mechanic",
+  "support"
+]);
+const managerAssignableRoleCodes = new Set([
+  "logistician",
+  "senior_logistician",
+  "driver",
+  "accountant",
+  "accounting_assistant",
+  "finance_assistant",
+  "manager",
+  "mechanic",
+  "fleet_mechanic"
+]);
+const fixedRoleDisplayOrder = Object.keys(roleCatalog);
+const permissionActionLabels = {
+  read: "Просмотр",
+  manage: "Управление",
+  create: "Создание",
+  update: "Изменение",
+  delete: "Удаление",
+  export: "Экспорт",
+  disable: "Отключение",
+  invite: "Приглашение",
+  approve: "Согласование",
+  archive: "Архив",
+  configure: "Настройка",
+  run: "Запуск",
+  test: "Проверка",
+  connect: "Подключение",
+  assign: "Назначение",
+  close: "Закрытие",
+  sign: "Подписание",
+  send: "Отправка",
+  generate: "Генерация",
+  write: "Изменение",
+  revoke: "Отзыв",
+  upload: "Загрузка",
+  download: "Выгрузка"
+};
 
 const sectionAccessRules = {
   access: [],
-  start: ["orders.read"],
-  overview: ["orders.read", "reports.read"],
+  start: ["start.read"],
+  overview: ["orders.read", "reports.read", "finance.read", "fms.read", "support.read", "users.read", "planning.read", "crm.read"],
+  crm: ["crm.read"],
   monitoring: ["tracking.read"],
   directories: ["master_data.read"],
   planning: ["planning.read"],
@@ -29,46 +99,135 @@ const sectionAccessRules = {
   team: ["users.read"],
   admin: ["admin_platform.read"],
   support: ["support.read"],
-  activity: ["audit.read", "support.read"],
-  "api-log": ["support.read"]
+  activity: ["audit.read", "support.read"]
 };
 
 const utilityAccessRules = {
   "#start": sectionAccessRules.start,
+  "#crm": sectionAccessRules.crm,
   "#monitoring": sectionAccessRules.monitoring,
   "#communications": sectionAccessRules.communications,
   "#support": sectionAccessRules.support
 };
 
-const localCompanySuggestions = [
-  {
-    name: 'ООО "ЛАЙНЕР 31"',
-    legalName: 'Общество с ограниченной ответственностью "ЛАЙНЕР 31"',
-    inn: "3123456789",
-    kpp: "312301001",
-    ogrn: "1233100000000",
-    legalAddress: "308000, Белгородская область, г. Белгород, ул. Рабочая, д. 31",
-    source: "Демо-справочник"
+const roleWorkspaceProfiles = {
+  organization_admin: {
+    key: "organization_admin",
+    label: "Администратор организации",
+    heading: "Контур управления компанией",
+    description: "Команда, доступы, справочники, интеграции и проблемные очереди в одном рабочем входе.",
+    roleCodes: ["organization_admin"],
+    fallbackPermissions: ["roles.manage", "users.create", "admin_platform.manage"],
+    primarySection: "team",
+    filters: ["Команда: активные сотрудники", "Доступы: роли и инвайты", "Контроль: ошибки интеграций"]
   },
-  {
-    name: 'ООО "КАРГО ЛАЙН"',
-    legalName: 'Общество с ограниченной ответственностью "КАРГО ЛАЙН"',
-    inn: "7701234567",
-    kpp: "770101001",
-    ogrn: "1237700000000",
-    legalAddress: "109012, г. Москва, ул. Ильинка, д. 4",
-    source: "Демо-справочник"
+  executive_director: {
+    key: "executive_director",
+    label: "Executive / Director",
+    heading: "Директорская панель",
+    description: "Маржа, дебиторка, SLA исполнения, парк и управленческие исключения.",
+    roleCodes: ["executive", "director", "executive_director"],
+    fallbackPermissions: ["reports.read", "finance.read", "users.read"],
+    primarySection: "reports",
+    filters: ["Период: текущая неделя", "Фокус: просрочки и маржа", "Команда: все ответственные"]
   },
-  {
-    name: 'ИП ПЕТРОВ ИВАН СЕРГЕЕВИЧ',
-    legalName: "Индивидуальный предприниматель ПЕТРОВ ИВАН СЕРГЕЕВИЧ",
-    inn: "312300000000",
-    kpp: "",
-    ogrn: "323310000000000",
-    legalAddress: "308009, Белгородская область, г. Белгород, пр-т Славы, д. 12",
-    source: "Демо-справочник"
+  manager: {
+    key: "manager",
+    label: "Менеджер",
+    heading: "Продажи и клиентские заявки",
+    description: "Клиенты, перевозчики, договоренности, pre-order, claims и проблемные рейсы без платформенного администрирования.",
+    roleCodes: ["manager"],
+    fallbackPermissions: ["crm.manage", "crm.read", "crm.reports"],
+    primarySection: "crm",
+    filters: ["Pre-order: входящие", "Claims: открытые", "Маржа: ниже цели"]
+  },
+  senior_logistician: {
+    key: "senior_logistician",
+    label: "Старший логист",
+    heading: "Смена и операционный контроль",
+    description: "Планирование, назначения, инциденты, контроль логистов и готовность автопарка.",
+    roleCodes: ["senior_logistician"],
+    fallbackPermissions: ["planning.manage", "users.read", "orders.assign"],
+    primarySection: "planning",
+    filters: ["Планирование: горизонт 7 дней", "Заявки: активные", "Инциденты: открытые"]
+  },
+  logistician: {
+    key: "logistician",
+    label: "Логист",
+    heading: "Рабочая смена логиста",
+    description: "Рейсы в работе, назначения транспорта, мониторинг, документы и коммуникационные задачи.",
+    roleCodes: ["logistician"],
+    fallbackPermissions: ["orders.assign", "tracking.manage"],
+    primarySection: "orders",
+    filters: ["Заявки: в работе", "Транспорт: доступный", "Задачи: мои и роль логиста"]
+  },
+  accountant: {
+    key: "accountant",
+    label: "Бухгалтер",
+    heading: "Документы и деньги",
+    description: "Счета, оплаты, дебиторка, документы и финансовые отчеты без перехода в технические журналы.",
+    roleCodes: ["accountant"],
+    fallbackPermissions: ["finance.manage_payments", "finance.manage_expenses"],
+    primarySection: "reports",
+    filters: ["Дебиторка: просрочено", "Документы: к отправке", "Оплаты: ожидают разнесения"]
+  },
+  accounting_assistant: {
+    key: "accounting_assistant",
+    label: "Помощник бухгалтера",
+    heading: "Первичная бухгалтерия",
+    description: "Очередь документов, сверка счетов и подготовка выгрузок без прав финального проведения оплат.",
+    roleCodes: ["accounting_assistant", "finance_assistant"],
+    fallbackPermissions: ["finance.read", "documents.read"],
+    primarySection: "reports",
+    filters: ["Документы: не закрыты", "Счета: к проверке", "Выгрузка: только просмотр"]
+  },
+  mechanic: {
+    key: "mechanic",
+    label: "Механик",
+    heading: "Эксплуатация и выпуск",
+    description: "Готовность ТС, сервисные работы, запросы водителей и решения по выпуску.",
+    roleCodes: ["mechanic", "fleet_mechanic"],
+    fallbackPermissions: ["fms.read", "fms.evidence"],
+    primarySection: "fms",
+    filters: ["ТС: заблокированные", "Сервис: в работе", "Выпуск: требует решения"]
+  },
+  support: {
+    key: "support",
+    label: "Поддержка",
+    heading: "Сопровождение пользователей",
+    description: "Предупреждения, сессии, резервные копии, аудит и ошибки обмена в пользовательском виде.",
+    roleCodes: ["support"],
+    fallbackPermissions: ["support.read"],
+    primarySection: "support",
+    filters: ["Алерты: открытые", "Сессии: активные", "Интеграции: ошибки"]
   }
+};
+
+const roleWorkspaceOrder = [
+  "organization_admin",
+  "executive_director",
+  "manager",
+  "senior_logistician",
+  "logistician",
+  "accountant",
+  "accounting_assistant",
+  "mechanic",
+  "support"
 ];
+
+const roleWorkspacePermissionFallbackOrder = [
+  "support",
+  "mechanic",
+  "accountant",
+  "accounting_assistant",
+  "senior_logistician",
+  "logistician",
+  "manager",
+  "executive_director",
+  "organization_admin"
+];
+
+const defaultTimezone = "Europe/Moscow";
 
 const ui = {
   banner: document.querySelector("#flashBanner"),
@@ -80,18 +239,17 @@ const ui = {
   signupForm: document.querySelector("#signupForm"),
   showSignupButton: document.querySelector("#showSignupButton"),
   showLoginButton: document.querySelector("#showLoginButton"),
-  signupCompanyQuery: document.querySelector("#signupCompanyQuery"),
   signupOrganizationName: document.querySelector("#signupOrganizationName"),
   signupInn: document.querySelector("#signupInn"),
   signupKpp: document.querySelector("#signupKpp"),
   signupOgrn: document.querySelector("#signupOgrn"),
   signupLegalAddress: document.querySelector("#signupLegalAddress"),
   signupOwnerPosition: document.querySelector("#signupOwnerPosition"),
-  companySuggestions: document.querySelector("#companySuggestions"),
-  selectedCompanySummary: document.querySelector("#selectedCompanySummary"),
   logoutButton: document.querySelector("#logoutButton"),
   refreshWorkspaceButton: document.querySelector("#refreshWorkspaceButton"),
   sessionSummary: document.querySelector("#sessionSummary"),
+  globalSearchInput: document.querySelector("#globalSearchInput"),
+  globalSearchResults: document.querySelector("#globalSearchResults"),
   startSummary: document.querySelector("#startSummary"),
   startSteps: document.querySelector("#startSteps"),
   startQuickSetupForm: document.querySelector("#startQuickSetupForm"),
@@ -105,8 +263,20 @@ const ui = {
   startFinanceDashboard: document.querySelector("#startFinanceDashboard"),
   startSavedAddresses: document.querySelector("#startSavedAddresses"),
   startReturnLoads: document.querySelector("#startReturnLoads"),
+  roleWorkspace: document.querySelector("#roleWorkspace"),
   overviewMetrics: document.querySelector("#overviewMetrics"),
   overviewRail: document.querySelector("#overviewRail"),
+  crmSummary: document.querySelector("#crmSummary"),
+  crmState: document.querySelector("#crmState"),
+  crmCardManagerId: document.querySelector("#crmCardManagerId"),
+  crmInteractionCardId: document.querySelector("#crmInteractionCardId"),
+  crmClaimCardId: document.querySelector("#crmClaimCardId"),
+  crmClaimOrderId: document.querySelector("#crmClaimOrderId"),
+  crmRequestQueue: document.querySelector("#crmRequestQueue"),
+  crmProblemQueue: document.querySelector("#crmProblemQueue"),
+  crmInteractions: document.querySelector("#crmInteractions"),
+  crmClaims: document.querySelector("#crmClaims"),
+  crmReports: document.querySelector("#crmReports"),
   monitoringSummary: document.querySelector("#monitoringSummary"),
   monitoringLogistFilter: document.querySelector("#monitoringLogistFilter"),
   monitoringVehicleFilter: document.querySelector("#monitoringVehicleFilter"),
@@ -116,8 +286,22 @@ const ui = {
   monitoringRoadDrying: document.querySelector("#monitoringRoadDrying"),
   monitoringProviderForm: document.querySelector("#monitoringProviderForm"),
   monitoringProvider: document.querySelector("#monitoringProvider"),
-  monitoringProviderCatalog: document.querySelector("#monitoringProviderCatalog"),
+  monitoringProviderHint: document.querySelector("#monitoringProviderHint"),
+  monitoringProviderAuthType: document.querySelector("#monitoringProviderAuthType"),
+  monitoringProviderUrl: document.querySelector("#monitoringProviderUrl"),
+  monitoringProviderUsername: document.querySelector("#monitoringProviderUsername"),
+  monitoringProviderPassword: document.querySelector("#monitoringProviderPassword"),
+  monitoringProviderToken: document.querySelector("#monitoringProviderToken"),
+  monitoringProviderUrlRow: document.querySelector("#monitoringProviderUrlRow"),
+  monitoringProviderAuthTypeRow: document.querySelector("#monitoringProviderAuthTypeRow"),
+  monitoringProviderUsernameRow: document.querySelector("#monitoringProviderUsernameRow"),
+  monitoringProviderPasswordRow: document.querySelector("#monitoringProviderPasswordRow"),
+  monitoringProviderTokenRow: document.querySelector("#monitoringProviderTokenRow"),
   monitoringMapCanvas: document.querySelector("#monitoringMapCanvas"),
+  monitoringMapToolbar: document.querySelector("#monitoringMapToolbar"),
+  monitoringMapStage: document.querySelector("#monitoringMapStage"),
+  monitoringMapCaption: document.querySelector("#monitoringMapCaption"),
+  monitoringSelectedVehicle: document.querySelector("#monitoringSelectedVehicle"),
   monitoringConnections: document.querySelector("#monitoringConnections"),
   monitoringDiagnostics: document.querySelector("#monitoringDiagnostics"),
   organizationForm: document.querySelector("#organizationForm"),
@@ -129,6 +313,16 @@ const ui = {
   inviteForm: document.querySelector("#inviteForm"),
   inviteRole: document.querySelector("#inviteRole"),
   rolesList: document.querySelector("#rolesList"),
+  customRolesList: document.querySelector("#customRolesList"),
+  roleEditorCard: document.querySelector("#roleEditorCard"),
+  roleForm: document.querySelector("#roleForm"),
+  roleName: document.querySelector("#roleName"),
+  roleDescription: document.querySelector("#roleDescription"),
+  rolePermissionMatrix: document.querySelector("#rolePermissionMatrix"),
+  roleEditorMeta: document.querySelector("#roleEditorMeta"),
+  roleSubmitButton: document.querySelector("#roleSubmitButton"),
+  roleResetButton: document.querySelector("#roleResetButton"),
+  roleArchiveButton: document.querySelector("#roleArchiveButton"),
   usersList: document.querySelector("#usersList"),
   issuedCredentialsList: document.querySelector("#issuedCredentialsList"),
   invitationsList: document.querySelector("#invitationsList"),
@@ -180,6 +374,8 @@ const ui = {
   registryTitle: document.querySelector("#registryTitle"),
   registrySubtitle: document.querySelector("#registrySubtitle"),
   registryTable: document.querySelector("#registryTable"),
+  registryCarrierProfileCard: document.querySelector("#registryCarrierProfileCard"),
+  registryCarrierProfile: document.querySelector("#registryCarrierProfile"),
   exportRegistryButton: document.querySelector("#exportRegistryButton"),
   planningBoardForm: document.querySelector("#planningBoardForm"),
   planningServiceWindowForm: document.querySelector("#planningServiceWindowForm"),
@@ -292,8 +488,7 @@ const ui = {
   supportAuditActorUserId: document.querySelector("#supportAuditActorUserId"),
   supportAuditResults: document.querySelector("#supportAuditResults"),
   notificationsList: document.querySelector("#notificationsList"),
-  auditLogList: document.querySelector("#auditLogList"),
-  apiLog: document.querySelector("#apiLog")
+  auditLogList: document.querySelector("#auditLogList")
 };
 
 const state = {
@@ -301,10 +496,9 @@ const state = {
   me: null,
   organization: null,
   permissions: [],
-  companySuggestions: [],
-  selectedCompanySuggestion: null,
-  companySuggestionTimer: null,
   roles: [],
+  rolePermissionCatalog: createEmptyRolePermissionCatalog(),
+  roleEditor: createEmptyRoleEditor(),
   users: [],
   invitations: [],
   issuedCredentials: [],
@@ -317,9 +511,12 @@ const state = {
   routeTemplates: [],
   routeTemplatePreview: null,
   start: createEmptyStartState(),
+  mapConfig: { ...defaultMapConfig },
   monitoring: {
     connections: [],
     diagnostics: [],
+    locations: [],
+    selectedVehicleId: "",
     filters: {
       logistId: "",
       vehicleId: "",
@@ -330,6 +527,7 @@ const state = {
     }
   },
   adminPlatform: createEmptyAdminPlatformState(),
+  commercialOffice: createEmptyCommercialOfficeState(),
   masterData: {
     vehicles: [],
     trailers: [],
@@ -339,6 +537,11 @@ const state = {
   },
   activeRegistry: "vehicles",
   registryEditingId: "",
+  carrierProfile: {
+    selectedCounterpartyId: "",
+    data: null,
+    loading: false
+  },
   planning: {
     board: null,
     events: [],
@@ -361,6 +564,16 @@ const state = {
     result: null,
     lastJob: null
   },
+  globalSearch: {
+    query: "",
+    results: [],
+    open: false
+  },
+  workspaceStatus: {
+    loading: false,
+    error: "",
+    partialErrors: []
+  },
   integrations: createEmptyIntegrationsState(),
   communications: {
     inbox: [],
@@ -374,8 +587,7 @@ const state = {
     activeThread: null,
     messages: []
   },
-  support: createEmptySupportState(),
-  apiLog: []
+  support: createEmptySupportState()
 };
 
 const sessionClient = createSessionClient({
@@ -383,9 +595,6 @@ const sessionClient = createSessionClient({
   onUnauthorized() {
     clearSession();
     renderAll();
-  },
-  onApiLog(entry, payload, tone) {
-    appendApiLog(entry, payload, tone);
   }
 });
 
@@ -393,10 +602,33 @@ init();
 
 function init() {
   setDefaultDateInputs();
+  populateTimezoneSelects();
+  bindCompanyRequisiteNormalization();
+  bindPasswordVisibilityToggles();
   bindStaticEvents();
+  renderMonitoringProviderOptions();
+  syncMonitoringProviderForm({ forceDefaults: true });
   setupNavigation();
   renderAll();
   refreshWorkspace({ preserveSelection: true, silent: true });
+}
+
+function bindPasswordVisibilityToggles() {
+  document.querySelectorAll("[data-password-toggle]").forEach((button) => {
+    const selector = button.dataset.passwordToggle;
+    const input = selector ? document.querySelector(selector) : null;
+    if (!input) return;
+
+    button.addEventListener("click", () => {
+      const shouldShow = input.type === "password";
+      input.type = shouldShow ? "text" : "password";
+      button.classList.toggle("is-visible", shouldShow);
+      const label = shouldShow ? "Скрыть пароль" : "Показать пароль";
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      input.focus({ preventScroll: true });
+    });
+  });
 }
 
 function bindStaticEvents() {
@@ -416,10 +648,6 @@ function bindStaticEvents() {
 
   ui.showLoginButton.addEventListener("click", () => {
     setAuthMode("login");
-  });
-
-  ui.signupCompanyQuery.addEventListener("input", () => {
-    scheduleCompanySuggestions();
   });
 
   ui.logoutButton.addEventListener("click", () => {
@@ -454,6 +682,28 @@ function bindStaticEvents() {
     runTask("Обновление организации", updateOrganization);
   });
 
+  ui.roleForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runTask(state.roleEditor.code ? "Обновление должности" : "Создание должности", saveRole);
+  });
+
+  ui.roleForm.addEventListener("input", syncRoleEditorDraftFromForm);
+  ui.roleForm.addEventListener("change", syncRoleEditorDraftFromForm);
+
+  ui.roleResetButton.addEventListener("click", () => {
+    resetRoleEditor();
+    renderTeam();
+    ui.roleName.focus();
+  });
+
+  ui.roleArchiveButton.addEventListener("click", () => {
+    runTask("Обновление статуса должности", async () => {
+      const role = requireEditableRole(state.roleEditor.code);
+      const nextStatus = role.status === "archived" ? "active" : "archived";
+      await updateRoleStatus(role.code, nextStatus);
+    });
+  });
+
   ui.userForm.addEventListener("submit", (event) => {
     event.preventDefault();
     runTask("Создание сотрудника", createUser);
@@ -485,7 +735,7 @@ function bindStaticEvents() {
 
   ui.adminBillingAccountForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    runTask("Сохранение лицензии", saveAdminBillingAccount);
+    runTask("Сохранение служебных настроек", saveAdminBillingAccount);
   });
 
   ui.adminBillingDocumentForm.addEventListener("submit", (event) => {
@@ -568,10 +818,39 @@ function bindStaticEvents() {
 
   ui.monitoringOnlyMine.addEventListener("change", syncMonitoringFilters);
   ui.monitoringRoadDrying.addEventListener("change", syncMonitoringFilters);
+  ui.monitoringProvider.addEventListener("change", () => {
+    syncMonitoringProviderForm({ forceDefaults: true });
+  });
+  ui.monitoringProviderAuthType.addEventListener("change", () => {
+    syncMonitoringProviderForm();
+  });
 
   ui.monitoringProviderForm.addEventListener("submit", (event) => {
     event.preventDefault();
     runTask("Подключение мониторинга", createMonitoringProviderConnection);
+  });
+
+  ui.globalSearchInput.addEventListener("input", (event) => {
+    state.globalSearch.query = event.target.value;
+    state.globalSearch.open = true;
+    renderGlobalSearch();
+  });
+
+  ui.globalSearchInput.addEventListener("focus", () => {
+    state.globalSearch.open = true;
+    renderGlobalSearch();
+  });
+
+  ui.globalSearchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      state.globalSearch.open = false;
+      renderGlobalSearch();
+      return;
+    }
+    if (event.key === "Enter" && state.globalSearch.results.length) {
+      event.preventDefault();
+      runTask("Глобальный поиск", () => openGlobalSearchResult(state.globalSearch.results[0]));
+    }
   });
 
   ui.ordersSearch.addEventListener("input", (event) => {
@@ -732,20 +1011,21 @@ function bindStaticEvents() {
   });
 
   document.addEventListener("click", (event) => {
+    if (!event.target.closest(".utility-search")) {
+      state.globalSearch.open = false;
+      renderGlobalSearch();
+    }
+
     const button = event.target.closest("button[data-action]");
     if (!button) return;
     const action = button.dataset.action;
     if (!action) return;
 
     runTask(`Действие: ${action}`, async () => {
-      if (action === "company-suggestion-select") {
-        selectCompanySuggestion(Number(button.dataset.index));
-        return;
-      }
-
       if (action === "registry-tab") {
         state.activeRegistry = button.dataset.entity;
         state.registryEditingId = "";
+        if (state.activeRegistry !== "counterparties") state.carrierProfile = { selectedCounterpartyId: "", data: null, loading: false };
         renderRegistry();
         return;
       }
@@ -761,6 +1041,39 @@ function bindStaticEvents() {
         return;
       }
 
+      if (action === "carrier-profile-open") {
+        await openCarrierProfile(button.dataset.id);
+        return;
+      }
+
+      if (action === "carrier-quality-recalculate") {
+        await recalculateCarrierQuality(button.dataset.id);
+        return;
+      }
+
+      if (action === "global-search-open") {
+        await openGlobalSearchResult({
+          type: button.dataset.kind,
+          recordId: button.dataset.id
+        });
+        return;
+      }
+
+      if (action === "role-workspace-refresh") {
+        await refreshWorkspace({ preserveSelection: true });
+        return;
+      }
+
+      if (action === "role-workspace-nav") {
+        openRoleWorkspaceTarget(button.dataset.section, button.dataset.filter);
+        return;
+      }
+
+      if (action === "crm-request-convert") {
+        await convertCrmRequest(button.dataset.id);
+        return;
+      }
+
       if (action === "user-disable") {
         await disableUser(button.dataset.id);
         return;
@@ -768,6 +1081,11 @@ function bindStaticEvents() {
 
       if (action === "invitation-revoke") {
         await revokeInvitation(button.dataset.id);
+        return;
+      }
+
+      if (action === "role-edit") {
+        selectRoleForEditing(button.dataset.code);
         return;
       }
 
@@ -851,6 +1169,16 @@ function bindStaticEvents() {
 
       if (action === "tracking-pull-provider") {
         await pullProviderTrack();
+        return;
+      }
+
+      if (action === "monitoring-select-vehicle") {
+        selectMonitoringVehicle(button.dataset.id);
+        return;
+      }
+
+      if (action === "monitoring-open-order") {
+        await openMonitoringOrder(button.dataset.id);
         return;
       }
 
@@ -966,6 +1294,26 @@ function bindStaticEvents() {
     event.preventDefault();
 
     runTask(`Форма: ${kind}`, async () => {
+      if (kind === "crm-card") {
+        await createCrmCard(form);
+        return;
+      }
+
+      if (kind === "crm-request") {
+        await createCrmRequest(form);
+        return;
+      }
+
+      if (kind === "crm-interaction") {
+        await createCrmInteraction(form);
+        return;
+      }
+
+      if (kind === "crm-claim") {
+        await createCrmClaim(form);
+        return;
+      }
+
       if (kind === "order-point") {
         await saveOrderPoint(form);
         return;
@@ -1083,142 +1431,194 @@ function setAuthMode(mode) {
   ui.loginPanel.hidden = showSignup;
   ui.signupPanel.hidden = !showSignup;
   if (showSignup) {
-    ui.signupCompanyQuery.focus();
-    renderCompanySuggestions();
+    ui.signupOrganizationName.focus();
     return;
   }
   ui.loginForm.querySelector("#loginEmail").focus();
 }
 
-function scheduleCompanySuggestions() {
-  window.clearTimeout(state.companySuggestionTimer);
-  state.selectedCompanySuggestion = null;
-  renderSelectedCompanySummary();
-
-  const query = compactText(ui.signupCompanyQuery.value);
-  if (query.length < 2) {
-    state.companySuggestions = [];
-    renderCompanySuggestions();
-    return;
-  }
-
-  ui.companySuggestions.innerHTML = '<div class="empty-state">Ищем компанию...</div>';
-  state.companySuggestionTimer = window.setTimeout(() => {
-    runTask("Поиск компании", () => loadCompanySuggestions(query));
-  }, 260);
-}
-
-async function loadCompanySuggestions(query) {
-  const fallbackSuggestions = filterLocalCompanySuggestions(query);
-  try {
-    const payload = await request(`/api/v1/company-suggestions?query=${encodeURIComponent(query)}`);
-    const remoteSuggestions = normalizeCompanySuggestions(payload.suggestions ?? payload.data ?? payload.items ?? []);
-    state.companySuggestions = remoteSuggestions.length > 0 ? remoteSuggestions : fallbackSuggestions;
-  } catch {
-    state.companySuggestions = fallbackSuggestions;
-  }
-  renderCompanySuggestions();
-}
-
-function normalizeCompanySuggestions(items) {
-  if (!Array.isArray(items)) return [];
-  return items
-    .map((item) => ({
-      name: compactText(item.name ?? item.legalName ?? item.organizationName ?? item.title),
-      legalName: compactText(item.legalName ?? item.organizationName ?? item.name ?? item.title),
-      inn: compactText(item.inn),
-      kpp: compactText(item.kpp),
-      ogrn: compactText(item.ogrn ?? item.ogrnip),
-      legalAddress: compactText(item.legalAddress ?? item.address),
-      source: compactText(item.source ?? item.sourceName)
-    }))
-    .filter((item) => item.name || item.inn);
-}
-
-function filterLocalCompanySuggestions(query) {
-  const needle = query.toLocaleLowerCase("ru-RU");
-  return localCompanySuggestions.filter((item) => {
-    const haystack = [item.name, item.inn, item.kpp, item.ogrn, item.legalAddress]
-      .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase("ru-RU");
-    return haystack.includes(needle);
+function bindCompanyRequisiteNormalization() {
+  [
+    [ui.signupInn, 12],
+    [ui.signupKpp, 9],
+    [ui.signupOgrn, 15]
+  ].forEach(([input, maxLength]) => {
+    input.addEventListener("input", () => {
+      const normalized = digitsOnly(input.value).slice(0, maxLength);
+      if (input.value !== normalized) input.value = normalized;
+    });
   });
 }
 
-function renderCompanySuggestions() {
-  const query = compactText(ui.signupCompanyQuery.value);
-  if (!query) {
-    ui.companySuggestions.innerHTML = "";
+function validateSignupCompanyDetails(details) {
+  if (!details.organizationName) throw new Error("Укажите полное название компании.");
+  if (!details.legalAddress) throw new Error("Укажите юридический адрес компании.");
+  if (!details.ownerPosition) throw new Error("Укажите должность руководителя.");
+  if (!isValidInn(details.inn)) throw new Error("ИНН должен быть корректным: 10 цифр для юрлица или 12 цифр для ИП.");
+
+  if (details.inn.length === 12) {
+    if (details.kpp && !isValidKpp(details.kpp)) throw new Error("КПП должен содержать 9 цифр или быть пустым для ИП.");
+    if (!isValidOgrnip(details.ogrn)) throw new Error("Для ИП укажите корректный ОГРНИП из 15 цифр.");
     return;
   }
 
-  if (query.length < 2) {
-    ui.companySuggestions.innerHTML = '<div class="empty-state">Введите хотя бы 2 символа.</div>';
-    return;
-  }
-
-  if (state.companySuggestions.length === 0) {
-    ui.companySuggestions.innerHTML = '<div class="empty-state">Точного совпадения нет. Заполните реквизиты вручную.</div>';
-    return;
-  }
-
-  ui.companySuggestions.innerHTML = state.companySuggestions
-    .map((item, index) => {
-      const details = [
-        item.inn ? `ИНН ${escapeHtml(item.inn)}` : "",
-        item.kpp ? `КПП ${escapeHtml(item.kpp)}` : "",
-        item.ogrn ? `ОГРН ${escapeHtml(item.ogrn)}` : ""
-      ].filter(Boolean).join(" · ");
-      return `
-        <button type="button" class="suggestion-button" data-action="company-suggestion-select" data-index="${index}">
-          <strong>${escapeHtml(item.legalName || item.name)}</strong>
-          <span>${details || "Реквизиты можно заполнить вручную"}</span>
-          <small>${escapeHtml(item.legalAddress || item.source || item.name || "Адрес можно указать вручную")}</small>
-        </button>
-      `;
-    })
-    .join("");
+  if (!isValidKpp(details.kpp)) throw new Error("КПП юрлица должен содержать 9 цифр и быть похожим на реальный КПП.");
+  if (!isValidOgrn(details.ogrn)) throw new Error("ОГРН юрлица должен содержать 13 цифр с корректным контрольным числом.");
 }
 
-function selectCompanySuggestion(index) {
-  const suggestion = state.companySuggestions[index];
-  if (!suggestion) return;
-  state.selectedCompanySuggestion = suggestion;
-  ui.signupOrganizationName.value = suggestion.legalName || suggestion.name || ui.signupOrganizationName.value;
-  ui.signupInn.value = suggestion.inn || "";
-  ui.signupKpp.value = suggestion.kpp || "";
-  ui.signupOgrn.value = suggestion.ogrn || "";
-  ui.signupLegalAddress.value = suggestion.legalAddress || "";
-  renderSelectedCompanySummary();
+function isValidInn(value) {
+  if (/^\d{10}$/.test(value)) {
+    return checksumDigit(value, [2, 4, 10, 3, 5, 9, 4, 6, 8]) === Number(value[9]);
+  }
+  if (/^\d{12}$/.test(value)) {
+    const digit11 = checksumDigit(value, [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]);
+    const digit12 = checksumDigit(value, [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]);
+    return digit11 === Number(value[10]) && digit12 === Number(value[11]);
+  }
+  return false;
 }
 
-function renderSelectedCompanySummary() {
-  const item = state.selectedCompanySuggestion;
-  ui.selectedCompanySummary.hidden = !item;
-  if (!item) {
-    ui.selectedCompanySummary.innerHTML = "";
-    return;
-  }
-  ui.selectedCompanySummary.innerHTML = `
-    <strong>${escapeHtml(item.name)}</strong>
-    <span>${escapeHtml(item.legalName || item.name)}</span>
-    <span>${escapeHtml([item.inn ? `ИНН ${item.inn}` : "", item.kpp ? `КПП ${item.kpp}` : ""].filter(Boolean).join(" · "))}</span>
-    <small>${escapeHtml(item.legalAddress || "Юридический адрес не указан")}</small>
-  `;
+function isValidKpp(value) {
+  return /^\d{9}$/.test(value) && value.slice(0, 4) !== "0000" && value.slice(6, 9) !== "000";
+}
+
+function isValidOgrn(value) {
+  return /^\d{13}$/.test(value) && Number((BigInt(value.slice(0, 12)) % 11n) % 10n) === Number(value[12]);
+}
+
+function isValidOgrnip(value) {
+  return /^\d{15}$/.test(value) && Number((BigInt(value.slice(0, 14)) % 13n) % 10n) === Number(value[14]);
+}
+
+function checksumDigit(value, coefficients) {
+  const sum = coefficients.reduce((total, coefficient, index) => total + coefficient * Number(value[index]), 0);
+  return (sum % 11) % 10;
+}
+
+function digitsOnly(value) {
+  return String(value ?? "").replaceAll(/\D/g, "");
+}
+
+function cleanFormText(value) {
+  return String(value ?? "").replaceAll(/\s+/g, " ").trim();
 }
 
 function readSignupCompanyDetails() {
   return {
-    organizationName: ui.signupOrganizationName.value,
-    legalName: ui.signupOrganizationName.value,
-    inn: ui.signupInn.value,
-    kpp: ui.signupKpp.value,
-    ogrn: ui.signupOgrn.value,
-    legalAddress: ui.signupLegalAddress.value,
-    ownerPosition: ui.signupOwnerPosition.value,
-    companySuggestion: state.selectedCompanySuggestion
+    organizationName: cleanFormText(ui.signupOrganizationName.value),
+    legalName: cleanFormText(ui.signupOrganizationName.value),
+    inn: digitsOnly(ui.signupInn.value),
+    kpp: digitsOnly(ui.signupKpp.value),
+    ogrn: digitsOnly(ui.signupOgrn.value),
+    legalAddress: cleanFormText(ui.signupLegalAddress.value),
+    ownerPosition: cleanFormText(ui.signupOwnerPosition.value)
   };
+}
+
+async function createCrmCard(form) {
+  const specialRequirements = parseCsvList(readNamedFieldValue(form, "specialRequirements"));
+  const body = {
+    partyKind: readNamedFieldValue(form, "partyKind"),
+    counterpartyName: cleanFormText(readNamedFieldValue(form, "name")),
+    counterpartyInn: digitsOnly(readNamedFieldValue(form, "inn")) || undefined,
+    managerUserId: readNamedFieldValue(form, "managerUserId") || undefined,
+    status: readNamedFieldValue(form, "status") || "active",
+    tags: parseCsvList(readNamedFieldValue(form, "tags")),
+    terms: compactObject({
+      agreementNumber: cleanFormText(readNamedFieldValue(form, "agreementNumber")),
+      agreementStatus: readNamedFieldValue(form, "agreementStatus") || undefined,
+      rateBasis: readNamedFieldValue(form, "rateBasis") || undefined,
+      rateAmount: toNumber(readNamedFieldValue(form, "rateAmount")),
+      rateCurrency: cleanFormText(readNamedFieldValue(form, "currency")) || "RUB",
+      paymentTerms: cleanFormText(readNamedFieldValue(form, "paymentTerms")),
+      paymentDelayDays: toNumber(readNamedFieldValue(form, "paymentDelayDays")),
+      specialRequirements
+    })
+  };
+  await request("/api/v1/commercial-office/cards", { method: "POST", body });
+  form.reset();
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", "CRM-карточка сохранена.");
+}
+
+async function createCrmRequest(form) {
+  const plannedStartDate = toDateValue(readNamedFieldValue(form, "requiredDate"));
+  const body = {
+    customerName: cleanFormText(readNamedFieldValue(form, "customerName")),
+    customerInn: digitsOnly(readNamedFieldValue(form, "customerInn")) || undefined,
+    direction: {
+      from: cleanFormText(readNamedFieldValue(form, "origin")),
+      to: cleanFormText(readNamedFieldValue(form, "destination"))
+    },
+    cargo: compactObject({
+      name: cleanFormText(readNamedFieldValue(form, "cargoName")),
+      weightKg: toNumber(readNamedFieldValue(form, "cargoWeightKg"))
+    }),
+    targetPriceAmount: toNumber(readNamedFieldValue(form, "targetPriceAmount")),
+    expectedCarrierCostAmount: toNumber(readNamedFieldValue(form, "expectedCarrierCostAmount")),
+    specialRequirements: parseCsvList(readNamedFieldValue(form, "specialRequirements")),
+    notes: cleanFormText(readNamedFieldValue(form, "cargoOwnerName")) ? `Грузовладелец: ${cleanFormText(readNamedFieldValue(form, "cargoOwnerName"))}` : undefined,
+    plannedStartAt: plannedStartDate ? new Date(`${plannedStartDate}T09:00:00`).toISOString() : undefined
+  };
+  await request("/api/v1/commercial-office/client-requests", { method: "POST", body });
+  form.reset();
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", "Входящий запрос создан.");
+}
+
+async function createCrmInteraction(form) {
+  const cardId = readNamedFieldValue(form, "cardId");
+  const subject = cleanFormText(readNamedFieldValue(form, "subject"));
+  const summary = cleanFormText(readNamedFieldValue(form, "summary"));
+  const body = {
+    subjectType: lookupCommercialCardPartyKind(cardId),
+    cardId,
+    channel: readNamedFieldValue(form, "channel") || "call",
+    direction: "inbound",
+    summary: compactText(subject, summary),
+    outcome: cleanFormText(readNamedFieldValue(form, "outcome")),
+    nextActionAt: toIsoValue(readNamedFieldValue(form, "nextActionAt"))
+  };
+  await request("/api/v1/commercial-office/interactions", { method: "POST", body });
+  form.reset();
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", "Взаимодействие добавлено.");
+}
+
+async function createCrmClaim(form) {
+  const cardId = readNamedFieldValue(form, "cardId");
+  const orderId = readNamedFieldValue(form, "orderId");
+  const title = cleanFormText(readNamedFieldValue(form, "subject"));
+  const description = cleanFormText(readNamedFieldValue(form, "description"));
+  const body = {
+    subjectType: orderId ? "order" : lookupCommercialCardPartyKind(cardId),
+    cardId: orderId ? undefined : cardId,
+    orderId: orderId || undefined,
+    title,
+    description: description || title,
+    severity: readNamedFieldValue(form, "severity") || "medium"
+  };
+  await request("/api/v1/commercial-office/claims", { method: "POST", body });
+  form.reset();
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", "Claim зарегистрирован.");
+}
+
+async function convertCrmRequest(requestId) {
+  if (!requestId) return;
+  const payload = await request(`/api/v1/commercial-office/client-requests/${requestId}/convert`, {
+    method: "POST",
+    body: {
+      note: "Создано из CRM pre-order."
+    }
+  });
+  const orderId = payload?.order?.order?.id || payload?.order?.id || payload?.request?.convertedOrderId;
+  if (orderId) {
+    state.selectedOrderId = orderId;
+    window.localStorage.setItem(storageKeys.selectedOrderId, orderId);
+  }
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", "Pre-order преобразован в заявку.");
 }
 
 async function login() {
@@ -1237,13 +1637,22 @@ async function login() {
 }
 
 async function signup() {
+  const companyDetails = readSignupCompanyDetails();
+  validateSignupCompanyDetails(companyDetails);
+  const adminEmail = cleanFormText(document.querySelector("#signupAdminEmail").value);
+  const adminFullName = cleanFormText(document.querySelector("#signupAdminFullName").value);
+  const adminPassword = document.querySelector("#signupAdminPassword").value;
+  if (!adminEmail) throw new Error("Укажите почту руководителя.");
+  if (!adminFullName) throw new Error("Укажите ФИО руководителя.");
+  if (adminPassword.length < 8) throw new Error("Пароль должен быть не короче 8 символов.");
+
   const payload = await request("/api/v1/organizations", {
     method: "POST",
     body: {
-      ...readSignupCompanyDetails(),
-      adminEmail: document.querySelector("#signupAdminEmail").value,
-      adminFullName: document.querySelector("#signupAdminFullName").value,
-      adminPassword: document.querySelector("#signupAdminPassword").value,
+      ...companyDetails,
+      adminEmail,
+      adminFullName,
+      adminPassword,
       timezone: document.querySelector("#signupTimezone").value
     }
   });
@@ -1266,7 +1675,6 @@ async function logout() {
   clearSession();
   setAuthMode("login");
   renderAll();
-  setBanner("info", "Сессия очищена.");
 }
 
 function setSession(payload) {
@@ -1282,8 +1690,6 @@ function clearSession() {
   state.me = null;
   state.organization = null;
   state.permissions = [];
-  state.companySuggestions = [];
-  state.selectedCompanySuggestion = null;
   state.roles = [];
   state.users = [];
   state.invitations = [];
@@ -1297,9 +1703,12 @@ function clearSession() {
   state.routeTemplates = [];
   state.routeTemplatePreview = null;
   state.start = createEmptyStartState();
+  state.mapConfig = { ...defaultMapConfig };
   state.monitoring = {
     connections: [],
     diagnostics: [],
+    locations: [],
+    selectedVehicleId: "",
     filters: {
       logistId: "",
       vehicleId: "",
@@ -1310,13 +1719,16 @@ function clearSession() {
     }
   };
   state.adminPlatform = createEmptyAdminPlatformState();
+  state.commercialOffice = createEmptyCommercialOfficeState();
   state.masterData = { vehicles: [], trailers: [], drivers: [], counterparties: [], addresses: [] };
+  state.carrierProfile = { selectedCounterpartyId: "", data: null, loading: false };
   state.orders = [];
   state.selectedOrderId = "";
   state.selectedLoadOrderId = "";
   state.loads = createEmptyLoadsState();
   state.fms = createEmptyFmsState();
   state.reports = { result: null, lastJob: null };
+  state.globalSearch = { query: "", results: [], open: false };
   state.integrations = createEmptyIntegrationsState();
   state.communications = {
     inbox: [],
@@ -1333,9 +1745,11 @@ function clearSession() {
   state.orderWorkspace = createEmptyOrderWorkspace();
   state.planning = { board: null, events: [], recommendations: [], loaded: false };
   state.support = createEmptySupportState();
+  state.workspaceStatus = { loading: false, error: "", partialErrors: [] };
   window.localStorage.removeItem(storageKeys.selectedOrderId);
   window.localStorage.removeItem(storageKeys.selectedLoadOrderId);
   window.localStorage.removeItem(storageKeys.sessionHint);
+  destroyMonitoringMap();
 }
 
 async function refreshWorkspace({ preserveSelection = true, silent = false } = {}) {
@@ -1344,6 +1758,9 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     renderAll();
     return;
   }
+
+  state.workspaceStatus = { loading: true, error: "", partialErrors: [] };
+  renderAll();
 
   if (!state.sessionActive && !state.me) {
     try {
@@ -1358,23 +1775,35 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
         renderAll();
         return;
       }
+      state.workspaceStatus = { loading: false, error: localizeInterfaceError(error), partialErrors: [] };
+      renderAll();
       throw error;
     }
   }
 
   if (!state.sessionActive) {
+    state.workspaceStatus = { loading: false, error: "", partialErrors: [] };
     renderAll();
     return;
   }
 
-  const mePayload = await request("/api/v1/me");
+  let mePayload;
+  try {
+    mePayload = await request("/api/v1/me");
+  } catch (error) {
+    state.workspaceStatus = { loading: false, error: localizeInterfaceError(error), partialErrors: [] };
+    renderAll();
+    throw error;
+  }
   state.sessionActive = true;
   state.me = mePayload.user;
   state.organization = mePayload.organization;
   state.permissions = mePayload.permissions;
+  const canReadTracking = hasPermission("tracking.read");
 
   const [
     roles,
+    rolePermissionCatalog,
     notifications,
     featureFlags,
     users,
@@ -1404,6 +1833,8 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     operatorFeed,
     integrationAlerts,
     integrationMonitoring,
+    mapConfig,
+    monitoringLocations,
     monitoringConnections,
     monitoringDiagnostics,
     edoConnections,
@@ -1411,6 +1842,7 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     routeTemplates,
     fmsWorkspace,
     adminWorkspace,
+    commercialOfficeWorkspace,
     communicationInbox,
     communicationSettings,
     communicationRules,
@@ -1421,6 +1853,7 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     supportWorkspace
   ] = await Promise.all([
     loadResource("/api/v1/roles", []),
+    loadRolePermissionCatalog(),
     loadResource("/api/v1/notifications", []),
     loadResource("/api/v1/feature-flags", []),
     loadResource("/api/v1/users", []),
@@ -1462,6 +1895,12 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
       alerts: [],
       latest: []
     }),
+    canReadTracking
+      ? loadDirect("/api/v1/maps/config", { ...defaultMapConfig })
+      : { ...defaultMapConfig },
+    canReadTracking
+      ? loadResource("/api/v1/tracking/fleet-locations", [])
+      : [],
     loadResource("/api/v1/tracking/provider-connections", []),
     loadResource("/api/v1/tracking/diagnostics", []),
     loadResource("/api/v1/documents/edo/connections", []),
@@ -1473,6 +1912,9 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     hasPermission("admin_platform.read")
       ? loadDirect("/api/v1/admin-platform/workspace", createEmptyAdminPlatformState())
       : createEmptyAdminPlatformState(),
+    hasPermission("crm.read")
+      ? loadDirect("/api/v1/commercial-office/workspace", createEmptyCommercialOfficeState())
+      : createEmptyCommercialOfficeState(),
     loadResource("/api/v1/communications/inbox", []),
     loadResource("/api/v1/communications/settings", []),
     loadResource("/api/v1/communications/rules", []),
@@ -1486,11 +1928,15 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
   ]);
 
   state.roles = roles;
+  state.rolePermissionCatalog = rolePermissionCatalog;
   state.notifications = notifications;
   state.featureFlags = featureFlags;
   state.users = users;
   state.invitations = invitations;
   state.masterData = { vehicles, trailers, drivers, counterparties, addresses };
+  if (state.carrierProfile.selectedCounterpartyId && !counterparties.some((item) => item.id === state.carrierProfile.selectedCounterpartyId)) {
+    state.carrierProfile = { selectedCounterpartyId: "", data: null, loading: false };
+  }
   state.orders = orders;
   state.start = normalizeStartState({
     workspace: startWorkspace,
@@ -1498,8 +1944,10 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     finance: startFinanceDashboard,
     returnLoads: state.start.returnLoads
   });
+  state.mapConfig = normalizeMapConfig(mapConfig);
   state.monitoring.connections = monitoringConnections;
   state.monitoring.diagnostics = monitoringDiagnostics;
+  state.monitoring.locations = normalizeMonitoringLocations(monitoringLocations);
   state.loads = {
     orders: loadOrders,
     partners: loadPartners,
@@ -1516,6 +1964,7 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
   state.adminPlatform = normalizeAdminPlatformState(adminWorkspace, {
     previousIssuedCredentials: state.adminPlatform?.issuedCredentials ?? null
   });
+  state.commercialOffice = normalizeCommercialOfficeState(commercialOfficeWorkspace);
   state.integrations = {
     systems,
     tasks,
@@ -1541,6 +1990,7 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     messages: state.communications.messages
   };
   state.support = normalizeSupportState(supportWorkspace);
+  syncRoleEditorState();
 
   syncSelectOptions();
 
@@ -1576,10 +2026,19 @@ async function refreshWorkspace({ preserveSelection = true, silent = false } = {
     state.communications.messages = [];
   }
 
+  state.monitoring.selectedVehicleId = resolveMonitoringSelectedVehicleId(
+    preserveSelection ? state.monitoring.selectedVehicleId : ""
+  );
+
   if (hasPermission("planning.read")) {
     await loadPlanningBoard({ silent: true });
   }
 
+  state.workspaceStatus = {
+    loading: false,
+    error: "",
+    partialErrors: state.workspaceStatus.partialErrors || []
+  };
   renderAll();
   if (!silent) setBanner("success", "Кабинет обновлен.");
 }
@@ -1942,6 +2401,49 @@ async function revokeInvitation(invitationId) {
   setBanner("success", "Инвайт отозван.");
 }
 
+async function saveRole() {
+  syncRoleEditorDraftFromForm();
+  const draft = state.roleEditor;
+  const name = draft.name.trim();
+  const description = draft.description.trim();
+  const permissions = Array.from(new Set(draft.permissions));
+
+  if (!name) throw new Error("Укажите название должности.");
+  if (!permissions.length) throw new Error("Выберите хотя бы одно право.");
+
+  const payload = draft.code
+    ? await request(`/api/v1/roles/${encodeURIComponent(draft.code)}`, {
+        method: "PATCH",
+        body: {
+          name,
+          description,
+          permissions
+        }
+      })
+    : await request("/api/v1/roles", {
+        method: "POST",
+        body: {
+          name,
+          description: description || undefined,
+          permissions
+        }
+      });
+
+  state.roleEditor = roleToEditorDraft(payload.data ?? payload);
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", draft.code ? "Должность обновлена." : "Должность создана.");
+}
+
+async function updateRoleStatus(roleCode, status) {
+  const payload = await request(`/api/v1/roles/${encodeURIComponent(roleCode)}`, {
+    method: "PATCH",
+    body: { status }
+  });
+  state.roleEditor = roleToEditorDraft(payload.data ?? payload);
+  await refreshWorkspace({ preserveSelection: true, silent: true });
+  setBanner("success", status === "archived" ? "Должность переведена в архив." : "Должность возвращена в работу.");
+}
+
 async function saveAdminModule() {
   const key = ui.adminModuleKey.value;
   if (!key) throw new Error("Выберите модуль.");
@@ -2029,7 +2531,7 @@ async function saveAdminBillingAccount() {
   });
   await refreshWorkspace({ preserveSelection: true, silent: true });
   renderAdminPlatform();
-  setBanner("success", "Лицензия обновлена.");
+  setBanner("success", "Служебные настройки обновлены.");
 }
 
 async function createAdminBillingDocument() {
@@ -2106,8 +2608,29 @@ async function archiveRegistryRecord(id) {
   });
 
   if (state.registryEditingId === id) state.registryEditingId = "";
+  if (state.carrierProfile.selectedCounterpartyId === id) state.carrierProfile = { selectedCounterpartyId: "", data: null, loading: false };
   await refreshWorkspace({ preserveSelection: true, silent: true });
   setBanner("success", "Запись переведена в архив.");
+}
+
+async function openCarrierProfile(counterpartyId) {
+  if (!counterpartyId) return;
+  state.carrierProfile = { selectedCounterpartyId: counterpartyId, data: null, loading: true };
+  renderRegistry();
+  const data = await request(`/api/v1/carriers/${counterpartyId}/profile`);
+  state.carrierProfile = { selectedCounterpartyId: counterpartyId, data, loading: false };
+  renderRegistry();
+}
+
+async function recalculateCarrierQuality(counterpartyId) {
+  if (!counterpartyId) return;
+  const data = await request(`/api/v1/carriers/${counterpartyId}/quality/recalculate`, {
+    method: "POST",
+    body: {}
+  });
+  state.carrierProfile = { selectedCounterpartyId: counterpartyId, data, loading: false };
+  renderRegistry();
+  setBanner("success", "Качество перевозчика пересчитано.");
 }
 
 async function exportCurrentRegistry() {
@@ -2156,6 +2679,43 @@ async function selectOrder(orderId) {
   renderSelectedOrder();
   renderOrderWorkspace();
   renderLoads();
+}
+
+async function openGlobalSearchResult(result) {
+  const type = result?.type;
+  const recordId = result?.recordId;
+  if (!type || !recordId) return;
+
+  if (type === "order") {
+    state.activeOrderTab = "summary";
+    window.location.hash = "#orders";
+    await selectOrder(recordId);
+  }
+
+  if (type === "vehicle") {
+    state.monitoring.filters.vehicleId = recordId;
+    state.monitoring.selectedVehicleId = recordId;
+    syncMonitoringFilterControls();
+    window.location.hash = "#monitoring";
+    renderMonitoring();
+  }
+
+  if (type === "driver") {
+    state.activeRegistry = "drivers";
+    state.registryEditingId = recordId;
+    window.location.hash = "#directories";
+    renderRegistry();
+  }
+
+  if (type === "counterparty") {
+    state.activeRegistry = "counterparties";
+    state.registryEditingId = recordId;
+    window.location.hash = "#directories";
+    renderRegistry();
+  }
+
+  state.globalSearch.open = false;
+  renderGlobalSearch();
 }
 
 async function createLoadOrder() {
@@ -3305,14 +3865,19 @@ async function createMonitoringProviderConnection() {
     throw new Error(`${metadata.label} есть в каталоге подключений, но сейчас доступно только подключение Wialon.`);
   }
 
+  const authType = ui.monitoringProviderAuthType.value;
+  const tokenAuth = authType === "api_token";
+
   const connection = await request("/api/v1/tracking/provider-connections", {
     method: "POST",
     body: compactObject({
       provider,
       name: document.querySelector("#monitoringProviderName").value.trim(),
-      baseUrl: document.querySelector("#monitoringProviderUrl").value.trim(),
-      username: document.querySelector("#monitoringProviderUsername").value.trim(),
-      password: document.querySelector("#monitoringProviderPassword").value
+      authType,
+      baseUrl: ui.monitoringProviderUrl.value.trim(),
+      username: tokenAuth ? undefined : ui.monitoringProviderUsername.value.trim(),
+      password: tokenAuth ? undefined : ui.monitoringProviderPassword.value,
+      token: tokenAuth ? ui.monitoringProviderToken.value.trim() : undefined
     })
   });
 
@@ -3342,6 +3907,20 @@ async function downloadFileContent(fileId) {
   downloadBase64File(payload.file.filename, payload.file.contentType, payload.base64);
 }
 
+async function loadRolePermissionCatalog() {
+  if (!hasPermission("roles.manage")) return createEmptyRolePermissionCatalog();
+  const payload = await loadDirect("/api/v1/permissions", createEmptyRolePermissionCatalog());
+  const permissions = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload)
+      ? payload
+      : [];
+  return {
+    permissions: Array.from(new Set(permissions.filter(Boolean))),
+    blocks: Array.isArray(payload?.blocks) ? payload.blocks : []
+  };
+}
+
 async function loadResource(path, fallback) {
   const payload = await loadDirect(path, null);
   if (!payload) return fallback;
@@ -3354,7 +3933,15 @@ async function loadDirect(path, fallback) {
   try {
     return await request(path);
   } catch (error) {
-    appendApiLog(path, { error: normalizeError(error) }, "error");
+    if (state.workspaceStatus.loading && Number(error?.status || 0) !== 403) {
+      state.workspaceStatus.partialErrors = [
+        ...(state.workspaceStatus.partialErrors || []),
+        {
+          path,
+          message: localizeInterfaceError(error)
+        }
+      ];
+    }
     return fallback;
   }
 }
@@ -3367,17 +3954,82 @@ async function runTask(label, task) {
   try {
     await task();
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = localizeInterfaceError(error);
     setBanner("error", `${label}: ${message}`);
   }
+}
+
+function localizeInterfaceError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const payloadCode = error?.payload?.error?.code ?? "";
+  const status = Number(error?.status || error?.payload?.error?.statusCode || 0);
+  const normalized = message.trim();
+  const codeMessages = {
+    AUTH_FAILED: "Неверный логин или пароль.",
+    RATE_LIMITED: "Слишком много попыток. Подождите и попробуйте еще раз.",
+    MODULE_DISABLED: "Этот раздел сейчас отключен.",
+    START_ORGANIZATION_NAME_REQUIRED: "Укажите название организации.",
+    START_ADMIN_EMAIL_REQUIRED: "Укажите почту руководителя.",
+    START_ADMIN_NAME_REQUIRED: "Укажите ФИО руководителя.",
+    START_ADMIN_PASSWORD_REQUIRED: "Укажите пароль руководителя.",
+    START_ADDRESS_TEXT_REQUIRED: "Укажите адрес.",
+    START_LOADING_ADDRESS_REQUIRED: "Укажите адрес погрузки.",
+    START_UNLOADING_ADDRESS_REQUIRED: "Укажите адрес выгрузки.",
+    START_RETURN_CITY_UNKNOWN: "Для подбора обратной загрузки укажите город выгрузки.",
+    START_ORDER_NOT_FOUND: "Заявка не найдена.",
+    START_COMPANY_REGISTRY_MISMATCH: "Проверьте реквизиты компании по данным ФНС.",
+    DYNAMIC_FIELD_REQUIRED: "Заполните обязательное поле формы."
+  };
+  const exactMessages = {
+    "Invalid credentials": "Неверный логин или пароль.",
+    "email and password are required": "Укажите логин и пароль.",
+    "organizationName, legalName, inn, ogrn, legalAddress, adminEmail, adminFullName and adminPassword are required": "Заполните название компании, ИНН, ОГРН, юридический адрес, почту, ФИО и пароль руководителя.",
+    "inn must be a valid 10-digit legal INN or 12-digit individual entrepreneur INN": "ИНН должен быть корректным: 10 цифр для юрлица или 12 цифр для ИП.",
+    "ogrn must be a valid 13-digit OGRN for legal entities or 15-digit OGRNIP for individual entrepreneurs": "ОГРН должен быть корректным: 13 цифр для юрлица или 15 цифр для ИП.",
+    "inn and ogrn must describe the same organization type": "ИНН и ОГРН должны относиться к одному типу компании: юрлицо или ИП.",
+    "kpp must be a valid 9-digit KPP for legal entities": "КПП юрлица должен содержать 9 цифр и быть похожим на реальный КПП.",
+    "kpp must be empty for individual entrepreneurs": "Для ИП поле КПП должно быть пустым.",
+    "official FNS EGRUL/EGRIP verification is not configured": "Проверка ФНС не настроена.",
+    "inn or ogrn is required for official FNS EGRUL/EGRIP verification": "Для проверки ФНС нужен ИНН или ОГРН.",
+    "official FNS EGRUL/EGRIP registry is unavailable; try again later": "Реестр ФНС сейчас недоступен. Попробуйте позже.",
+    "company requisites were not found in official FNS EGRUL/EGRIP registry": "Компания с такими реквизитами не найдена в реестре ФНС.",
+    "official FNS EGRUL/EGRIP registry marks this company as inactive": "По данным ФНС компания не действует.",
+    "kpp does not match official FNS EGRUL data for this INN/OGRN": "КПП не совпадает с данными ФНС для этого ИНН/ОГРН.",
+    "legalName does not match official FNS EGRUL/EGRIP data for this INN/OGRN": "Название компании не совпадает с данными ФНС для этого ИНН/ОГРН."
+  };
+
+  if (codeMessages[payloadCode]) return codeMessages[payloadCode];
+  if (exactMessages[normalized]) return exactMessages[normalized];
+  if (/missing permission|permission|forbidden|not allowed/i.test(normalized)) return "Недостаточно прав для этого действия.";
+  if (/invalid credentials|auth failed/i.test(normalized)) return "Неверный логин или пароль.";
+  if (/not found/i.test(normalized)) return "Нужная запись не найдена.";
+  if (/already exists|duplicate/i.test(normalized)) return "Такая запись уже есть.";
+  if (/expired|revoked/i.test(normalized)) return "Срок действия истек. Повторите вход или создайте новый доступ.";
+  if (/disabled|blocked|suspended/i.test(normalized)) return "Действие сейчас недоступно.";
+  if (/(^|\s)([\w.]+\s+)?is required|must be|required|invalid|cannot|should|failed/i.test(normalized)) {
+    return "Проверьте заполненные поля и повторите действие.";
+  }
+  if (/^HTTP\s+\d{3}$/i.test(normalized)) return "Сервер не смог выполнить запрос. Попробуйте еще раз.";
+  if (status === 400) return "Проверьте заполненные поля и повторите действие.";
+  if (status === 401) return "Войдите в систему заново.";
+  if (status === 403) return "Недостаточно прав для этого действия.";
+  if (status === 404) return "Нужная запись не найдена.";
+  if (status === 409) return "Действие конфликтует с текущими данными. Обновите экран и попробуйте еще раз.";
+  if (status === 429) return "Слишком много попыток. Подождите и попробуйте еще раз.";
+  if (status >= 500) return "Сервер не смог выполнить запрос. Попробуйте еще раз.";
+  if (!/[а-яё]/i.test(normalized) && /[a-z]/i.test(normalized)) return "Не удалось выполнить действие. Проверьте данные и попробуйте еще раз.";
+  return normalized;
 }
 
 function renderAll() {
   syncNavigationVisibility();
   renderSession();
   renderTopbarCounters();
+  renderGlobalSearch();
   renderStart();
+  renderRoleWorkspace();
   renderOverview();
+  renderCommercialOffice();
   renderMonitoring();
   renderTeam();
   renderAdminPlatform();
@@ -3393,7 +4045,7 @@ function renderAll() {
   renderCommunications();
   renderSupport();
   renderActivity();
-  renderApiLog();
+  syncPermissionBoundControls();
   syncNavigationVisibility();
 }
 
@@ -3409,6 +4061,14 @@ function renderSession() {
   }
 
   ui.sessionSummary.hidden = false;
+  const organizationDetails = [
+    state.organization?.name,
+    state.organization?.inn ? `ИНН ${state.organization.inn}` : "",
+    state.organization?.kpp ? `КПП ${state.organization.kpp}` : "",
+    state.organization?.ogrn ? `ОГРН ${state.organization.ogrn}` : "",
+    state.organization?.timezone,
+    formatRoleCodes(state.me.roleCodes || [])
+  ].filter(Boolean);
   ui.sessionSummary.innerHTML = `
     <div class="list-item">
       <div class="list-item-head">
@@ -3417,10 +4077,7 @@ function renderSession() {
       </div>
       <p>${escapeHtml(state.me.email)}</p>
       <div class="meta-line">
-        <span>${escapeHtml(state.organization?.name ?? "—")}</span>
-        <span>${escapeHtml(state.organization?.inn ? `ИНН ${state.organization.inn}` : state.organization?.legalName ?? "—")}</span>
-        <span>${escapeHtml(state.organization?.timezone ?? "—")}</span>
-        <span>${escapeHtml(formatRoleCodes(state.me.roleCodes || []))}</span>
+        ${organizationDetails.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}
       </div>
     </div>
   `;
@@ -3433,6 +4090,152 @@ function renderTopbarCounters() {
   ui.topbarCounters.textContent = state.me
     ? `Заявки: ${state.orders.length} · Уведомления: ${unread} · Задачи: ${openTasks} · Поддержка: ${openSupportAlerts}`
     : "Показатели рабочего пространства появятся после входа.";
+}
+
+function renderGlobalSearch() {
+  ui.globalSearchInput.value = state.globalSearch.query;
+  state.globalSearch.results = buildGlobalSearchResults(state.globalSearch.query);
+  const shouldShow = Boolean(state.me && state.globalSearch.open && state.globalSearch.query.trim());
+  ui.globalSearchResults.hidden = !shouldShow;
+  if (!shouldShow) {
+    ui.globalSearchResults.innerHTML = "";
+    return;
+  }
+
+  ui.globalSearchResults.innerHTML = state.globalSearch.results.length
+    ? state.globalSearch.results.map((result) => `
+        <button
+          type="button"
+          class="search-result"
+          data-action="global-search-open"
+          data-kind="${escapeAttribute(result.type)}"
+          data-id="${escapeAttribute(result.recordId)}"
+        >
+          <span class="search-result-badge">${escapeHtml(result.badge)}</span>
+          <strong>${escapeHtml(result.title)}</strong>
+          <span>${escapeHtml(result.meta)}</span>
+        </button>
+      `).join("")
+    : `<div class="search-empty">Совпадений в текущем рабочем состоянии нет.</div>`;
+}
+
+function buildGlobalSearchResults(rawQuery) {
+  const query = normalizeSearchText(rawQuery);
+  if (!state.me || !query) return [];
+  const results = [];
+
+  state.orders.forEach((order) => {
+    const score = scoreSearchMatch(query, [
+      order.number,
+      order.cargo?.name,
+      lookupCounterpartyName(order.customerId),
+      displayLabel(order.status)
+    ], [order.number, order.cargo?.name]);
+    if (!score) return;
+    results.push({
+      type: "order",
+      recordId: order.id,
+      badge: "Рейс",
+      title: order.number || "Без номера",
+      meta: compactText(order.cargo?.name || "Без груза", "·", lookupCounterpartyName(order.customerId) || "Без контрагента"),
+      score
+    });
+  });
+
+  state.masterData.drivers.forEach((driver) => {
+    const location = state.monitoring.locations.find((item) => item.driver?.id === driver.id);
+    const score = scoreSearchMatch(query, [
+      driver.fullName,
+      driver.phone,
+      location?.vehicle?.plateNumber,
+      location?.activeOrder?.number
+    ], [driver.fullName, driver.phone]);
+    if (!score) return;
+    results.push({
+      type: "driver",
+      recordId: driver.id,
+      badge: "Водитель",
+      title: driver.fullName || "Без имени",
+      meta: compactText(driver.phone || "Телефон не указан", "·", location?.vehicle?.plateNumber || "Без машины"),
+      score
+    });
+  });
+
+  state.masterData.counterparties.forEach((counterparty) => {
+    const typeLabel = displayLabel(counterparty.type || "counterparty");
+    const score = scoreSearchMatch(query, [
+      counterparty.name,
+      counterparty.inn,
+      counterparty.kpp,
+      typeLabel,
+      counterparty.contactName,
+      counterparty.contactPhone
+    ], [counterparty.name, counterparty.inn]);
+    if (!score) return;
+    results.push({
+      type: "counterparty",
+      recordId: counterparty.id,
+      badge: counterparty.type === "carrier" ? "Перевозчик" : "Контрагент",
+      title: counterparty.name || "Без названия",
+      meta: compactText(typeLabel, "·", counterparty.inn ? `ИНН ${counterparty.inn}` : "ИНН не указан"),
+      score
+    });
+  });
+
+  state.masterData.vehicles.forEach((vehicle) => {
+    const location = getMonitoringLocationByVehicleId(vehicle.id);
+    const score = scoreSearchMatch(query, [
+      vehicle.plateNumber,
+      vehicle.brand,
+      vehicle.model,
+      vehicle.vehicleType,
+      location?.connectionStatus?.provider,
+      location?.tracker?.label,
+      location?.driver?.fullName,
+      location?.activeOrder?.number,
+      location?.activeOrder?.cargoName,
+      location?.destination?.addressText
+    ], [vehicle.plateNumber, compactText(vehicle.brand, vehicle.model)]);
+    if (!score) return;
+    results.push({
+      type: "vehicle",
+      recordId: vehicle.id,
+      badge: location?.latestPoint ? "На карте" : "Машина",
+      title: vehicle.plateNumber || "Без номера",
+      meta: compactText(
+        compactText(vehicle.brand, vehicle.model) || "Машина",
+        "·",
+        location?.activeOrder?.number || location?.destination?.addressText || displayLabel(vehicle.status)
+      ),
+      score: score + (location?.latestPoint ? 2 : 0)
+    });
+  });
+
+  return results
+    .sort((left, right) => right.score - left.score || left.title.localeCompare(right.title, "ru"))
+    .slice(0, 10);
+}
+
+function normalizeSearchText(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function scoreSearchMatch(query, haystackParts, priorityParts = []) {
+  const tokens = query.split(" ").filter(Boolean);
+  if (!tokens.length) return 0;
+  const haystack = normalizeSearchText(haystackParts.filter(Boolean).join(" "));
+  if (!haystack) return 0;
+  if (!tokens.every((token) => haystack.includes(token))) return 0;
+
+  const primary = normalizeSearchText(priorityParts.filter(Boolean).join(" "));
+  return tokens.reduce((score, token) => {
+    if (primary.startsWith(token)) return score + 8;
+    if (primary.includes(token)) return score + 5;
+    return score + 2;
+  }, 0);
 }
 
 function renderStart() {
@@ -3449,12 +4252,12 @@ function renderStart() {
   const finance = state.start.finance;
   const completed = Object.values(workspace.completedSteps || {}).filter(Boolean).length;
   ui.startSummary.innerHTML = [
-    renderMetricCard("План", displayLabel(workspace.planCode), `${displayLabel(workspace.status)}, до ${formatDateTime(workspace.trialEndsAt) || "—"}`),
+    renderMetricCard("Рабочее место", "Активно", "Кабинет готов к работе"),
     renderMetricCard("Шаги", `${completed}/4`, "Регистрация, справочники, заявка, документ"),
-    renderMetricCard("Заявки", `${workspace.usage.orders}/${workspace.limits.orders}`, "Лимит текущего плана"),
-    renderMetricCard("Техника", `${workspace.usage.vehicles}/${workspace.limits.vehicles}`, "Грузовики в организации"),
-    renderMetricCard("Документы", `${workspace.usage.documents}/${workspace.limits.documents}`, "Документы в один шаг"),
-    renderMetricCard("Адреса", `${workspace.usage.savedAddresses}/${workspace.limits.savedAddresses}`, "Сохраненные точки")
+    renderMetricCard("Заявки", `${workspace.usage.orders}`, "Создано в организации"),
+    renderMetricCard("Техника", `${workspace.usage.vehicles}`, "Грузовики в организации"),
+    renderMetricCard("Документы", `${workspace.usage.documents}`, "Подготовлено документов"),
+    renderMetricCard("Адреса", `${workspace.usage.savedAddresses}`, "Сохраненные точки")
   ].join("");
 
   ui.startSteps.innerHTML = [
@@ -3529,49 +4332,555 @@ function renderStart() {
     : `<div class="empty-state">Выберите заявку и запустите поиск обратной загрузки.</div>`;
 }
 
+function renderRoleWorkspace() {
+  if (!ui.roleWorkspace) return;
+
+  if (!state.me) {
+    ui.roleWorkspace.innerHTML = renderWorkspaceState(
+      "empty",
+      "Рабочее место роли появится после входа.",
+      "Войдите в кабинет, чтобы увидеть очереди, фильтры и действия своей роли."
+    );
+    return;
+  }
+
+  if (state.workspaceStatus.error) {
+    ui.roleWorkspace.innerHTML = renderWorkspaceState(
+      "error",
+      "Не удалось обновить рабочее место.",
+      state.workspaceStatus.error,
+      `<button type="button" class="ghost-button" data-action="role-workspace-refresh">Повторить</button>`
+    );
+    return;
+  }
+
+  if (state.workspaceStatus.loading && !hasRoleWorkspaceData()) {
+    ui.roleWorkspace.innerHTML = renderWorkspaceState(
+      "loading",
+      "Рабочее место загружается.",
+      "Собираю очереди, метрики, фильтры и доступные действия для текущей роли."
+    );
+    return;
+  }
+
+  const profile = resolveRoleWorkspaceProfile();
+  const dashboard = buildRoleWorkspaceDashboard(profile);
+  const loadingBadge = state.workspaceStatus.loading ? renderStatusBadge("обновление", "info") : "";
+  const partialErrors = state.workspaceStatus.partialErrors || [];
+  const degradedState = partialErrors.length
+    ? `
+      <div class="workspace-state is-error" role="status">
+        <strong>Часть данных временно недоступна.</strong>
+        <p>${escapeHtml(partialErrors.slice(0, 3).map((item) => item.path).join(", "))}</p>
+      </div>
+    `
+    : "";
+  const actions = dashboard.actions
+    .filter((item) => !item.permission || hasPermission(item.permission))
+    .filter((item) => !item.section || canAccessSection(item.section));
+
+  ui.roleWorkspace.innerHTML = `
+    <article class="role-workspace-card">
+      <div class="role-workspace-head">
+        <div>
+          <p class="eyebrow">${escapeHtml(profile.label)}</p>
+          <h3>${escapeHtml(profile.heading)}</h3>
+          <p>${escapeHtml(profile.description)}</p>
+        </div>
+        <div class="role-workspace-actions">
+          ${loadingBadge}
+          ${actions.map((item) => `
+            <button type="button" class="${item.primary ? "" : "ghost-button"}" data-action="role-workspace-nav" data-section="${escapeAttribute(item.section)}" data-filter="${escapeAttribute(item.filter || "")}">
+              ${escapeHtml(item.label)}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="role-filter-strip" aria-label="Фильтры роли">
+        ${profile.filters.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}
+      </div>
+      ${degradedState}
+      <div class="role-workspace-metrics">
+        ${dashboard.metrics.map((item) => renderMetricCard(item.label, item.value, item.caption)).join("")}
+      </div>
+      <div class="role-workspace-queue">
+        <div class="card-head">
+          <h3>Очередь задач</h3>
+          <p>${escapeHtml(dashboard.queueHint)}</p>
+        </div>
+        <div class="list-stack">
+          ${dashboard.tasks.length
+            ? dashboard.tasks.map(renderWorkspaceQueueItem).join("")
+            : `<div class="workspace-state is-empty">Очередь пуста по текущим фильтрам.</div>`}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function hasRoleWorkspaceData() {
+  return Boolean(
+    state.users.length ||
+    state.orders.length ||
+    state.notifications.length ||
+    state.masterData.counterparties.length ||
+    state.commercialOffice.cards.length ||
+    state.fms.readiness.length ||
+    state.integrations.systems.length ||
+    state.support.alerts.length
+  );
+}
+
+function renderWorkspaceState(type, title, body, action = "") {
+  return `
+    <article class="role-workspace-card">
+      <div class="workspace-state is-${escapeAttribute(type)}">
+        <strong>${escapeHtml(title)}</strong>
+        <p>${escapeHtml(body)}</p>
+        ${action ? `<div class="table-actions">${action}</div>` : ""}
+      </div>
+    </article>
+  `;
+}
+
+function renderWorkspaceQueueItem(item) {
+  const action = item.section && canAccessSection(item.section)
+    ? `
+      <div class="table-actions">
+        <button type="button" class="ghost-button" data-action="role-workspace-nav" data-section="${escapeAttribute(item.section)}" data-filter="${escapeAttribute(item.filter || "")}">
+          ${escapeHtml(item.actionLabel || "Открыть")}
+        </button>
+      </div>
+    `
+    : "";
+  return `
+    <div class="list-item">
+      <div class="list-item-head">
+        <strong>${escapeHtml(item.title)}</strong>
+        ${renderStatusBadge(item.count, item.tone)}
+      </div>
+      <p>${escapeHtml(item.body)}</p>
+      <div class="meta-line">
+        ${(item.meta || []).map((value) => `<span>${escapeHtml(value)}</span>`).join("")}
+      </div>
+      ${action}
+    </div>
+  `;
+}
+
+function resolveRoleWorkspaceProfile() {
+  const roleCodes = state.me?.roleCodes || [];
+  const exactMatch = roleWorkspaceOrder
+    .map((key) => roleWorkspaceProfiles[key])
+    .find((profile) => profile.roleCodes.some((roleCode) => roleCodes.includes(roleCode)));
+  if (exactMatch) return exactMatch;
+
+  const roleText = roleCodes
+    .flatMap((roleCode) => [roleCode, roleLabel(roleCode), roleDescription(roleCode)])
+    .join(" ")
+    .toLowerCase();
+
+  if (/accounting[_\s-]?assistant|finance[_\s-]?assistant|помощник.*бух|младш.*бух/.test(roleText)) return roleWorkspaceProfiles.accounting_assistant;
+  if (/mechanic|fleet[_\s-]?mechanic|механик|ремонт|сервис/.test(roleText)) return roleWorkspaceProfiles.mechanic;
+  if (/executive|director|директор|руководител|собственник/.test(roleText)) return roleWorkspaceProfiles.executive_director;
+
+  const permissionMatch = roleWorkspacePermissionFallbackOrder
+    .map((key) => roleWorkspaceProfiles[key])
+    .find((profile) => profile.fallbackPermissions.some((permission) => hasPermission(permission)));
+  return permissionMatch || roleWorkspaceProfiles.logistician;
+}
+
+function buildRoleWorkspaceDashboard(profile) {
+  const counts = buildWorkspaceCounts(profile);
+  const commonActions = [
+    { label: "Открыть рабочий раздел", section: profile.primarySection, filter: "default", permission: firstReadablePermissionForSection(profile.primarySection), primary: true },
+    { label: "Заявки", section: "orders", filter: "active", permission: "orders.read" },
+    { label: "Коммуникации", section: "communications", filter: "open", permission: "communications.read" },
+    { label: "Отчеты", section: "reports", filter: "default", permission: "reports.read" }
+  ];
+
+  const dashboards = {
+    organization_admin: {
+      queueHint: "Доступы, сотрудники и технические исключения.",
+      metrics: [
+        { label: "Сотрудники", value: counts.activeUsers, caption: "Активные пользователи" },
+        { label: "Инвайты", value: counts.pendingInvitations, caption: "Ожидают принятия" },
+        { label: "Ошибки обмена", value: counts.failedIntegrationTasks, caption: "Задачи с ошибкой" },
+        { label: "Алерты", value: counts.supportAlerts, caption: "Поддержка и безопасность" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Инвайты ждут реакции", counts.pendingInvitations, "Проверьте приглашения и доступы новых сотрудников.", "team", "invites", ["Команда", "Доступы"], "warning"),
+        workspaceTask("Ошибки интеграций", counts.failedIntegrationTasks, "Разберите задачи обмена, чтобы не копить ручные сверки.", "integrations", "failed", ["Интеграции"], "danger"),
+        workspaceTask("Сигналы поддержки", counts.supportAlerts, "Посмотрите алерты и журнал сопровождения.", "support", "alerts", ["Поддержка"], "warning")
+      ]),
+      actions: [
+        { label: "Команда", section: "team", filter: "users", permission: "users.read", primary: true },
+        { label: "Платформа", section: "admin", filter: "modules", permission: "admin_platform.read" },
+        { label: "Поддержка", section: "support", filter: "alerts", permission: "support.read" }
+      ]
+    },
+    executive_director: {
+      queueHint: "Деньги, исполнение и управленческие исключения.",
+      metrics: [
+        { label: "Активные заявки", value: counts.activeOrders, caption: "Не завершены" },
+        { label: "Дебиторка", value: formatMoney(counts.unpaidAmount, "RUB"), caption: `${counts.overdueReceivables} просроченных` },
+        { label: "Инциденты", value: counts.openIncidents, caption: "По выбранной заявке" },
+        { label: "Парк", value: counts.blockedVehicles, caption: "ТС с ограничениями" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Просроченная дебиторка", counts.overdueReceivables, "Проверьте счета, которые требуют управленческого внимания.", "reports", "receivables", ["Финансы"], "warning"),
+        workspaceTask("Ремонтные ограничения", counts.blockedVehicles, "Посмотрите парк, который влияет на доступность рейсов.", "fms", "blocked", ["Автопарк"], "warning"),
+        workspaceTask("Открытые операционные задачи", counts.openCommunicationTasks, "Проверьте задачи правил и коммуникаций.", "communications", "open", ["Коммуникации"], "warning")
+      ]),
+      actions: commonActions
+    },
+    manager: {
+      queueHint: "Клиенты, pre-order, claims и проблемные рейсы.",
+      metrics: [
+        { label: "Pre-order", value: counts.crmOpenRequests, caption: "Входящие запросы" },
+        { label: "CRM-карточки", value: counts.crmCards, caption: "Клиенты, перевозчики, партнеры" },
+        { label: "Claims", value: counts.crmOpenClaims, caption: "Открытые претензии" },
+        { label: "Маржа", value: formatMoney(counts.crmMarginAmount, "RUB"), caption: "По коммерческим запросам" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Входящие pre-order", counts.crmOpenRequests, "Квалифицируйте запросы и создайте заявки, когда условия подтверждены.", "crm", "pre-orders", ["CRM"], "warning"),
+        workspaceTask("Открытые claims", counts.crmOpenClaims, "Разберите претензии по клиентам, перевозчикам и рейсам.", "crm", "claims", ["Claims"], "warning"),
+        workspaceTask("Проблемные рейсы", counts.crmProblemTrips, "Проверьте рейсы с открытыми инцидентами по клиентскому контуру.", "crm", "problem-trips", ["Контроль"], "danger")
+      ]),
+      actions: [
+        { label: "CRM", section: "crm", filter: "pre-orders", permission: "crm.read", primary: true },
+        { label: "Заявки", section: "orders", filter: "active", permission: "orders.read" },
+        { label: "Отчеты", section: "crm", filter: "reports", permission: "crm.reports" }
+      ]
+    },
+    senior_logistician: {
+      queueHint: "Планирование, смена, инциденты и готовность транспорта.",
+      metrics: [
+        { label: "Активные рейсы", value: counts.activeOrders, caption: "В работе и на маршруте" },
+        { label: "Задачи правил", value: counts.openCommunicationTasks, caption: "Открытые" },
+        { label: "Блокеры парка", value: counts.blockedVehicles, caption: "ТС не готовы" },
+        { label: "Сервис", value: counts.activeServiceWorks, caption: "Работы в процессе" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Открытые задачи смены", counts.openCommunicationTasks, "Разберите задачи правил по рейсам и ответственным.", "communications", "open", ["Смена"], "warning"),
+        workspaceTask("ТС с блокерами", counts.blockedVehicles, "Проверьте готовность перед назначениями.", "fms", "blocked", ["Автопарк"], "warning"),
+        workspaceTask("Планирование требует обновления", counts.activeOrders, "Сверьте доску и рекомендации для активных рейсов.", "planning", "default", ["Планирование"], "info")
+      ]),
+      actions: [
+        { label: "Планирование", section: "planning", filter: "default", permission: "planning.read", primary: true },
+        { label: "Заявки", section: "orders", filter: "active", permission: "orders.read" },
+        { label: "Эксплуатация", section: "fms", filter: "blocked", permission: "fms.read" }
+      ]
+    },
+    logistician: {
+      queueHint: "Рейсы в работе, назначение транспорта и коммуникационные задачи.",
+      metrics: [
+        { label: "Мои заявки", value: counts.myOrders, caption: "По ответственному" },
+        { label: "Активные", value: counts.activeOrders, caption: "Не завершены" },
+        { label: "Связь", value: counts.offlineVehicles, caption: "ТС с риском" },
+        { label: "Задачи", value: counts.roleCommunicationTasks, caption: "Назначены роли" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Мои заявки в работе", counts.myOrders, "Откройте текущие рейсы и проверьте маршрут, документы, мониторинг.", "orders", "mine", ["Заявки"], "info"),
+        workspaceTask("Сигналы мониторинга", counts.offlineVehicles, "Проверьте машины без свежей связи или с degraded-статусом.", "monitoring", "risk", ["Мониторинг"], "warning"),
+        workspaceTask("Задачи логиста", counts.roleCommunicationTasks, "Закройте задачи правил после обработки инцидентов.", "communications", "open", ["Коммуникации"], "warning")
+      ]),
+      actions: [
+        { label: "Заявки", section: "orders", filter: "active", permission: "orders.read", primary: true },
+        { label: "Мониторинг", section: "monitoring", filter: "risk", permission: "tracking.read" },
+        { label: "Планирование", section: "planning", filter: "default", permission: "planning.read" }
+      ]
+    },
+    accountant: {
+      queueHint: "Оплаты, счета, документы и финансовые отчеты.",
+      metrics: [
+        { label: "Дебиторка", value: formatMoney(counts.unpaidAmount, "RUB"), caption: "Открытый остаток" },
+        { label: "Просрочено", value: counts.overdueReceivables, caption: "Счетов" },
+        { label: "Документы", value: counts.documents, caption: "В выбранной заявке" },
+        { label: "Финстроки", value: counts.financeRows, caption: "В стартовом дашборде" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Просроченная дебиторка", counts.overdueReceivables, "Проверьте оплаты и свяжите поступления со счетами.", "reports", "receivables", ["Финансы"], "warning"),
+        workspaceTask("Документы выбранной заявки", counts.documents, "Сверьте закрывающие документы перед отправкой.", "orders", "documents", ["Документы"], "info"),
+        workspaceTask("Финансовые строки", counts.financeRows, "Проверьте маржу, счета и оплаты по последним заявкам.", "reports", "finance", ["Отчеты"], "info")
+      ]),
+      actions: [
+        { label: "Финансы", section: "reports", filter: "receivables", permission: "reports.read", primary: true },
+        { label: "Документы", section: "orders", filter: "documents", permission: "documents.read" },
+        { label: "Заявки", section: "orders", filter: "active", permission: "orders.read" }
+      ]
+    },
+    accounting_assistant: {
+      queueHint: "Первичная проверка документов и финансовых строк.",
+      metrics: [
+        { label: "Документы", value: counts.documents, caption: "По выбранной заявке" },
+        { label: "Финстроки", value: counts.financeRows, caption: "Доступны к проверке" },
+        { label: "Просрочено", value: counts.overdueReceivables, caption: "Требует бухгалтера" },
+        { label: "Выгрузка", value: hasPermission("finance.export") ? "доступна" : "просмотр", caption: "По серверным правам" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Документы к проверке", counts.documents, "Откройте карточку заявки и проверьте комплект документов.", "orders", "documents", ["Документы"], "info"),
+        workspaceTask("Строки финансовой сверки", counts.financeRows, "Проверьте суммы и передайте бухгалтеру спорные строки.", "reports", "finance", ["Финансы"], "info"),
+        workspaceTask("Просрочки без проведения", counts.overdueReceivables, "Подготовьте список просроченных счетов без изменения оплат.", "reports", "receivables", ["Контроль"], "warning")
+      ]),
+      actions: [
+        { label: "Документы", section: "orders", filter: "documents", permission: "documents.read", primary: true },
+        { label: "Отчеты", section: "reports", filter: "receivables", permission: "reports.read" }
+      ]
+    },
+    mechanic: {
+      queueHint: "Готовность транспорта, сервисные работы и выпуск.",
+      metrics: [
+        { label: "Заблокировано", value: counts.blockedVehicles, caption: "ТС не готовы" },
+        { label: "Сервис", value: counts.activeServiceWorks, caption: "В работе" },
+        { label: "Запросы", value: counts.driverRequests, caption: "От водителей" },
+        { label: "Выпуск", value: counts.releaseBlocked, caption: "Закрыт" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("ТС не готовы", counts.blockedVehicles, "Проверьте причины блокировки и состояние выпуска.", "fms", "blocked", ["Готовность"], "warning"),
+        workspaceTask("Сервисные работы", counts.activeServiceWorks, "Обновите статус работ и результаты проверки.", "fms", "service", ["Сервис"], "info"),
+        workspaceTask("Запросы водителей", counts.driverRequests, "Разберите новые обращения по технике.", "fms", "requests", ["Запросы"], "warning")
+      ]),
+      actions: [
+        { label: "Эксплуатация", section: "fms", filter: "blocked", permission: "fms.read", primary: true },
+        { label: "Мониторинг", section: "monitoring", filter: "risk", permission: "tracking.read" }
+      ]
+    },
+    support: {
+      queueHint: "Пользовательские обращения, безопасность, резервные копии и интеграции.",
+      metrics: [
+        { label: "Алерты", value: counts.supportAlerts, caption: "Открытые" },
+        { label: "Сессии", value: counts.activeSessions, caption: "Активные" },
+        { label: "Ошибки обмена", value: counts.failedIntegrationTasks, caption: "Задачи" },
+        { label: "Запросы", value: counts.requestLogs, caption: "Последние" }
+      ],
+      tasks: activeWorkspaceTasks([
+        workspaceTask("Открытые предупреждения", counts.supportAlerts, "Проверьте состояние поддержки и интеграций.", "support", "alerts", ["Поддержка"], "warning"),
+        workspaceTask("Ошибки интеграций", counts.failedIntegrationTasks, "Разберите задачи обмена с ошибкой.", "integrations", "failed", ["Интеграции"], "danger"),
+        workspaceTask("Активные сессии", counts.activeSessions, "Проверьте безопасность входов и сбросов пароля.", "support", "security", ["Безопасность"], "info")
+      ]),
+      actions: [
+        { label: "Поддержка", section: "support", filter: "alerts", permission: "support.read", primary: true },
+        { label: "Интеграции", section: "integrations", filter: "failed", permission: "integrations.manage" },
+        { label: "Активность", section: "activity", filter: "audit", permission: "audit.read" }
+      ]
+    }
+  };
+
+  return dashboards[profile.key] || dashboards.logistician;
+}
+
+function buildWorkspaceCounts(profile) {
+  const activeOrders = state.orders.filter((order) => !["completed", "cancelled"].includes(order.status));
+  const draftOrders = state.orders.filter((order) => order.status === "draft").length;
+  const readyOrders = state.orders.filter((order) => order.status === "ready").length;
+  const myOrders = state.me
+    ? activeOrders.filter((order) => order.responsibleUserId === state.me.id).length
+    : 0;
+  const roleCodes = profile.roleCodes || [];
+  const openCommunicationTasks = state.communications.tasks.filter((item) => item.status === "open");
+  const roleCommunicationTasks = openCommunicationTasks.filter((item) => (
+    item.assignedUserId === state.me?.id || roleCodes.includes(item.assignedRoleCode)
+  )).length;
+  const overdueReceivables = state.receivables.filter((item) => item.overdueDays > 0);
+  const unpaidAmount = state.receivables.reduce((sum, item) => sum + (item.outstandingAmount || 0), 0);
+  const fmsSummary = state.fms.summary || createEmptyFmsState().summary;
+  const commercialMetrics = state.commercialOffice.metrics || createEmptyCommercialOfficeState().metrics;
+  const offlineVehicles = state.monitoring.locations.filter((item) => {
+    const status = item.connectionStatus?.status || item.status || item.vehicle?.status || "";
+    return ["offline", "degraded", "long_stop"].includes(status);
+  }).length;
+
+  return {
+    activeUsers: state.users.filter((user) => user.status === "active").length,
+    pendingInvitations: state.invitations.filter((item) => item.status === "pending").length,
+    activeOrders: activeOrders.length,
+    draftOrders,
+    readyOrders,
+    myOrders,
+    counterparties: state.masterData.counterparties.length,
+    openCommunicationTasks: openCommunicationTasks.length,
+    roleCommunicationTasks,
+    failedIntegrationTasks: state.integrations.tasks.filter((item) => item.status === "failed").length,
+    supportAlerts: state.support.alerts.length,
+    activeSessions: state.support.security?.sessions?.active || 0,
+    requestLogs: state.support.requestLogs.length,
+    blockedVehicles: fmsSummary.blockedVehicles || 0,
+    activeServiceWorks: fmsSummary.activeServiceWorks || 0,
+    driverRequests: fmsSummary.openDriverRequests || 0,
+    releaseBlocked: fmsSummary.releaseBlocked || 0,
+    offlineVehicles,
+    openIncidents: state.orderWorkspace.incidents.filter((item) => item.status === "open").length,
+    crmCards: commercialMetrics.cards || 0,
+    crmOpenRequests: commercialMetrics.openRequests || 0,
+    crmOpenClaims: commercialMetrics.openClaims || 0,
+    crmProblemTrips: commercialMetrics.problemTrips || 0,
+    crmMarginAmount: commercialMetrics.marginAmount || 0,
+    overdueReceivables: overdueReceivables.length,
+    unpaidAmount,
+    documents: state.orderWorkspace.documents.length,
+    financeRows: state.start.finance.rows.length
+  };
+}
+
+function workspaceTask(title, count, body, section, filter, meta, tone) {
+  return { title, count, body, section, filter, meta, tone, actionLabel: "Открыть" };
+}
+
+function activeWorkspaceTasks(tasks) {
+  return tasks.filter((item) => Number(item.count) > 0);
+}
+
+function firstReadablePermissionForSection(sectionId) {
+  const permissions = sectionAccessRules[sectionId] || [];
+  return permissions[0] || "";
+}
+
+function openRoleWorkspaceTarget(sectionId, filter = "") {
+  if (!sectionId || !canAccessSection(sectionId)) {
+    setBanner("error", "Раздел недоступен для текущей роли.");
+    return;
+  }
+
+  applyRoleWorkspaceFilter(sectionId, filter);
+  window.location.hash = `#${sectionId}`;
+  syncNavigationVisibility();
+}
+
+function applyRoleWorkspaceFilter(sectionId, filter) {
+  if (sectionId === "orders") {
+    if (filter === "active" || filter === "mine") {
+      state.orderFilters.status = "all";
+    } else if (["draft", "ready", "in_work", "completed", "cancelled"].includes(filter)) {
+      state.orderFilters.status = filter;
+    } else if (filter === "documents") {
+      state.activeOrderTab = "documents";
+      state.orderFilters.status = "all";
+    } else if (filter === "finance") {
+      state.activeOrderTab = "finance";
+      state.orderFilters.status = "all";
+    } else {
+      state.orderFilters.status = "all";
+    }
+    state.orderFilters.search = filter === "mine" ? "__mine__" : "";
+    ui.ordersStatusFilter.value = state.orderFilters.status;
+    ui.ordersSearch.value = state.orderFilters.search === "__mine__" ? "" : state.orderFilters.search;
+    renderOrdersTable();
+    renderOrderWorkspace();
+  }
+
+  if (sectionId === "monitoring") {
+    state.monitoring.filters.onlyMine = filter === "mine";
+    state.monitoring.filters.vehicleId = "";
+    state.monitoring.filters.vehicleType = filter === "risk" ? "" : state.monitoring.filters.vehicleType;
+    ui.monitoringOnlyMine.checked = state.monitoring.filters.onlyMine;
+    renderMonitoring();
+  }
+
+  if (sectionId === "directories" && filter === "counterparties") {
+    state.activeRegistry = "counterparties";
+    renderRegistry();
+  }
+
+  if (sectionId === "crm") {
+    document.querySelector("#crm")?.setAttribute("data-role-filter", filter || "default");
+    renderCommercialOffice();
+  }
+
+  if (sectionId === "reports") {
+    const reportType = document.querySelector("#reportType");
+    if (reportType instanceof HTMLSelectElement) {
+      reportType.value = {
+        receivables: "receivables",
+        finance: "receivables",
+        orders: "orders",
+        drivers: "drivers",
+        counterparties: "counterparties",
+        logisticians: "logisticians"
+      }[filter] || reportType.value || "orders";
+    }
+    document.querySelector("#reports")?.setAttribute("data-role-filter", filter || "default");
+    renderReports();
+  }
+
+  if (sectionId === "fms") {
+    document.querySelector("#fms")?.setAttribute("data-role-filter", filter || "default");
+    renderFms();
+  }
+
+  if (sectionId === "integrations") {
+    document.querySelector("#integrations")?.setAttribute("data-role-filter", filter || "default");
+    renderIntegrations();
+  }
+
+  if (sectionId === "support") {
+    document.querySelector("#support")?.setAttribute("data-role-filter", filter || "default");
+    if (filter === "security") {
+      state.support.audit.query = {
+        ...state.support.audit.query,
+        action: "",
+        entityType: "security_event"
+      };
+    } else if (filter === "alerts") {
+      state.support.audit.query = {
+        ...state.support.audit.query,
+        action: "",
+        entityType: ""
+      };
+    }
+    renderSupport();
+  }
+
+  if (sectionId === "activity") {
+    document.querySelector("#activity")?.setAttribute("data-role-filter", filter || "audit");
+    renderActivity();
+  }
+}
+
 function renderMonitoring() {
   if (!state.me) {
     ui.monitoringSummary.innerHTML = "";
-    ui.monitoringMapCanvas.innerHTML = `<div class="map-empty">Войдите, чтобы увидеть карту транспорта.</div>`;
+    ui.monitoringMapToolbar.hidden = true;
+    ui.monitoringMapCaption.hidden = true;
+    ui.monitoringMapStage.innerHTML = `<div class="map-empty">Войдите, чтобы увидеть карту транспорта.</div>`;
+    ui.monitoringSelectedVehicle.innerHTML = `<div class="empty-state">Детали машины появятся после выбора на карте.</div>`;
     ui.monitoringConnections.innerHTML = "";
     ui.monitoringDiagnostics.innerHTML = "";
-    ui.monitoringProviderCatalog.innerHTML = "";
+    destroyMonitoringMap();
     return;
   }
 
   const vehicles = getFilteredMonitoringVehicles();
+  const locations = getFilteredMonitoringLocations();
+  state.monitoring.selectedVehicleId = resolveMonitoringSelectedVehicleId(state.monitoring.selectedVehicleId, locations);
+  const selectedLocation = getSelectedMonitoringLocation(locations);
   const activeConnections = state.monitoring.connections.filter((item) => item.status === "active").length;
-  const selectedTrack = state.orderWorkspace.track.slice(-8);
+  const freshLocations = locations.filter((item) => item.latestPoint).length;
+  const offlineLocations = locations.filter((item) => ["offline", "degraded"].includes(item.connectionStatus?.status)).length;
   ui.monitoringSummary.innerHTML = [
     renderMetricCard("Транспорт", vehicles.length, "После фильтров мониторинга"),
+    renderMetricCard("На карте", freshLocations, "Есть координаты и связь"),
     renderMetricCard("Подключения", state.monitoring.connections.length, `${activeConnections} активных`),
-    renderMetricCard("Точки трека", selectedTrack.length, "По выбранной заявке"),
     renderMetricCard("Диагностика", state.monitoring.diagnostics.length, "Системы, треки и мобильный резерв"),
-    renderMetricCard("Платон/ограничения", ui.monitoringRoadDrying.checked ? "вкл" : "выкл", "Слой карты для планирования"),
-    renderMetricCard("Каталог систем", monitoringProviderCatalog.length, "GPS/ГЛОНАСС подключения")
+    renderMetricCard("Связь", offlineLocations ? `${offlineLocations} с риском` : "норма", offlineLocations ? "Есть offline/degraded машины" : "Offline не обнаружен"),
+    renderMetricCard("Карта", state.mapConfig.enabled && state.mapConfig.apiKey ? "Yandex" : "Fallback", ui.monitoringRoadDrying.checked ? "Без геолокации браузера" : "Локальный обзор без браузера")
   ].join("");
 
-  ui.monitoringProviderCatalog.innerHTML = monitoringProviderCatalog.map((item) => `
-    <span class="token ${item.supported ? "success" : "warning"}">${escapeHtml(item.label)}</span>
-  `).join("");
-
-  ui.monitoringMapCanvas.innerHTML = `
-    <div class="map-toolbar">
-      <span>Карта транспорта</span>
-      <span>${ui.monitoringRoadDrying.checked ? "Просушка дорог" : "Слой дорог скрыт"}</span>
-    </div>
-    <div class="map-route-line"></div>
-    ${vehicles.length
-      ? vehicles.slice(0, 8).map((vehicle, index) => `
-          <div class="map-marker" style="left:${18 + ((index * 17) % 64)}%;top:${24 + ((index * 11) % 48)}%">
-            <span>${escapeHtml(vehicle.plateNumber)}</span>
-          </div>
-        `).join("")
-      : `<div class="map-empty">Вы не видите транспорт. Подключите систему мониторинга или создайте машину.</div>`}
-    ${selectedTrack.length
-      ? `<div class="map-track-caption">Последняя точка: ${escapeHtml(formatDateTime(selectedTrack[selectedTrack.length - 1].capturedAt) || "—")}</div>`
-      : ""}
+  ui.monitoringMapToolbar.hidden = false;
+  ui.monitoringMapToolbar.innerHTML = `
+    <span>Карта транспорта</span>
+    <span>${ui.monitoringRoadDrying.checked ? "Операционный слой включен" : "Операционный слой скрыт"}</span>
+    <span>${locations.length} ед. в выборке</span>
   `;
+  if (selectedLocation?.latestPoint?.capturedAt) {
+    ui.monitoringMapCaption.hidden = false;
+    ui.monitoringMapCaption.textContent = `Последняя точка: ${formatDateTime(selectedLocation.latestPoint.capturedAt) || "—"}`;
+  } else {
+    ui.monitoringMapCaption.hidden = true;
+    ui.monitoringMapCaption.textContent = "";
+  }
+  renderMonitoringSelectedVehicle(selectedLocation);
+  syncMonitoringMap(locations, selectedLocation);
 
   ui.monitoringConnections.innerHTML = state.monitoring.connections.length
     ? state.monitoring.connections.map((connection) => `
@@ -3585,6 +4894,7 @@ function renderMonitoring() {
             <span>${escapeHtml(connection.username || "без логина")}</span>
             <span>${escapeHtml(connection.lastCheckedAt ? formatDateTime(connection.lastCheckedAt) : "не проверялось")}</span>
           </div>
+          ${connection.lastError ? `<p>${escapeHtml(cleanOperationalText(connection.lastError))}</p>` : ""}
         </div>
       `).join("")
     : `<div class="empty-state">Нет подключенных систем. Форма слева создаст подключение Wialon.</div>`;
@@ -3604,6 +4914,421 @@ function renderMonitoring() {
         </div>
       `).join("")
     : `<div class="empty-state">Диагностических событий нет.</div>`;
+}
+
+function renderMonitoringSelectedVehicle(location) {
+  if (!location) {
+    ui.monitoringSelectedVehicle.innerHTML = `<div class="empty-state">Выберите машину на карте или через поиск, чтобы увидеть детали рейса и телеметрии.</div>`;
+    return;
+  }
+
+  const connectionStatus = location.connectionStatus || {};
+  const movement = location.movement || {};
+  const activeOrder = location.activeOrder || null;
+  const sensors = Array.isArray(location.sensors) ? location.sensors.slice(0, 6) : [];
+  const provider = connectionStatus.provider || location.tracker?.provider || "—";
+  const source = location.latestPoint?.source || movement.source || "unknown";
+  ui.monitoringSelectedVehicle.innerHTML = `
+    <div class="list-item-head">
+      <strong>${escapeHtml(location.vehicle?.plateNumber || "Машина без номера")}</strong>
+      ${renderStatusBadge(connectionStatus.status || location.vehicle?.status || "unknown", statusTone(connectionStatus.status || location.vehicle?.status || "unknown"))}
+    </div>
+    <p>${escapeHtml(compactText(location.vehicle?.brand, location.vehicle?.model) || "Карточка транспорта")}</p>
+    <div class="meta-line">
+      <span>${escapeHtml(provider)}</span>
+      <span>${escapeHtml(displayLabel(source))}</span>
+      <span>${escapeHtml(formatDateTime(connectionStatus.lastSeenAt || location.latestPoint?.capturedAt) || "нет сигнала")}</span>
+    </div>
+    <div class="monitoring-detail-grid">
+      <div class="monitoring-detail-stat">
+        <span>Водитель</span>
+        <strong>${escapeHtml(location.driver?.fullName || "Не назначен")}</strong>
+      </div>
+      <div class="monitoring-detail-stat">
+        <span>Скорость</span>
+        <strong>${escapeHtml(movement.speedKmh != null ? `${movement.speedKmh} км/ч` : "—")}</strong>
+      </div>
+      <div class="monitoring-detail-stat">
+        <span>Рейс</span>
+        <strong>${escapeHtml(activeOrder?.number || "Нет активного рейса")}</strong>
+      </div>
+      <div class="monitoring-detail-stat">
+        <span>ETA</span>
+        <strong>${escapeHtml(formatDateTime(movement.etaAt) || "—")}</strong>
+      </div>
+      <div class="monitoring-detail-stat">
+        <span>Осталось</span>
+        <strong>${escapeHtml(movement.remainingKm != null ? `${movement.remainingKm} км` : "—")}</strong>
+      </div>
+      <div class="monitoring-detail-stat">
+        <span>Осталось, мин</span>
+        <strong>${escapeHtml(movement.remainingMin != null ? `${movement.remainingMin}` : "—")}</strong>
+      </div>
+    </div>
+    <div class="list-stack bordered-top">
+      <div class="list-item">
+        <strong>Точка назначения</strong>
+        <p>${escapeHtml(location.destination?.addressText || "Не определена")}</p>
+      </div>
+      <div class="list-item">
+        <strong>Топливо</strong>
+        <div class="meta-line">
+          <span>${escapeHtml(movement.fuelPercent != null ? `${movement.fuelPercent}%` : "нет данных")}</span>
+          ${movement.fuelEnough == null ? "" : `<span>${escapeHtml(movement.fuelEnough ? "Запаса хватит" : "Нужен контроль топлива")}</span>`}
+          ${location.trailer?.plateNumber ? `<span>${escapeHtml(`${location.trailer.plateNumber}${location.trailer.trailerType ? ` · ${location.trailer.trailerType}` : ""}`)}</span>` : ""}
+        </div>
+      </div>
+      ${activeOrder
+        ? `
+            <div class="list-item">
+              <strong>Текущий рейс</strong>
+              <p>${escapeHtml(compactText(activeOrder.cargoName || "Без груза", "·", displayLabel(activeOrder.status)))}</p>
+              <div class="table-actions">
+                <button type="button" class="ghost-button" data-action="monitoring-open-order" data-id="${escapeAttribute(activeOrder.id)}">Открыть рейс</button>
+              </div>
+            </div>
+          `
+        : ""}
+      <div class="list-item">
+        <strong>Датчики</strong>
+        <div class="monitoring-sensor-grid">
+          ${sensors.length
+            ? sensors.map((sensor) => `
+                <div class="monitoring-sensor-chip">
+                  <span>${escapeHtml(sensor.label || sensor.key)}</span>
+                  <strong>${escapeHtml(formatMonitoringSensorValue(sensor.value))}</strong>
+                </div>
+              `).join("")
+            : `<span class="empty-inline">Датчики еще не синхронизированы.</span>`}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function syncMonitoringMap(locations, selectedLocation) {
+  const points = locations.filter(hasMonitoringCoordinates);
+  const requestId = ++monitoringMapRuntime.requestId;
+  if (!points.length) {
+    destroyMonitoringMap();
+    ui.monitoringMapStage.innerHTML = `<div class="map-empty">Нет координат по выбранным фильтрам. Проверьте fleet locations или снимите фильтры.</div>`;
+    return;
+  }
+
+  if (!isYandexMapAvailable(state.mapConfig)) {
+    destroyMonitoringMapInstance();
+    renderFallbackMonitoringMap(points, selectedLocation, requestId);
+    return;
+  }
+
+  loadYandexMapsApi(state.mapConfig)
+    .then((ymaps3) => {
+      if (requestId !== monitoringMapRuntime.requestId) return;
+      renderYandexMonitoringMap(ymaps3, points, selectedLocation);
+    })
+    .catch(() => {
+      if (requestId !== monitoringMapRuntime.requestId) return;
+      destroyMonitoringMapInstance();
+      renderFallbackMonitoringMap(points, selectedLocation, requestId);
+    });
+}
+
+function renderFallbackMonitoringMap(locations, selectedLocation, requestId) {
+  if (requestId !== monitoringMapRuntime.requestId) return;
+  const bounds = buildMonitoringBounds(locations);
+  const markerOffsets = buildMonitoringMarkerOffsets(locations);
+  ui.monitoringMapStage.innerHTML = locations.map((location) => {
+    const { left, top } = projectMonitoringPoint(location.latestPoint, bounds);
+    const offset = markerOffsets.get(location.vehicle?.id) || { x: 0, y: 0 };
+    return `
+      <button
+        type="button"
+        class="monitoring-map-marker ${location.vehicle?.id === selectedLocation?.vehicle?.id ? "is-selected" : ""}"
+        data-action="monitoring-select-vehicle"
+        data-id="${escapeAttribute(location.vehicle?.id || "")}"
+        style="left:${left}%;top:${top}%;--marker-offset-x:${offset.x}px;--marker-offset-y:${offset.y}px"
+      >
+        <span class="monitoring-map-marker-plate">${escapeHtml(location.vehicle?.plateNumber || "—")}</span>
+      </button>
+    `;
+  }).join("");
+}
+
+async function loadYandexMapsApi(config) {
+  if (window.ymaps3?.ready) {
+    await window.ymaps3.ready;
+    return window.ymaps3;
+  }
+
+  const scriptUrl = buildYandexMapsScriptUrl(config);
+  if (monitoringMapRuntime.scriptPromise && monitoringMapRuntime.scriptKey === scriptUrl) {
+    return monitoringMapRuntime.scriptPromise;
+  }
+
+  monitoringMapRuntime.scriptKey = scriptUrl;
+  monitoringMapRuntime.scriptPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector("script[data-yandex-maps='true']");
+    if (existing) {
+      existing.addEventListener("load", () => {
+        window.ymaps3?.ready?.then(() => resolve(window.ymaps3)).catch(reject);
+      }, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Yandex Maps loader failed")), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = scriptUrl;
+    script.async = true;
+    script.dataset.yandexMaps = "true";
+    script.onload = () => {
+      window.ymaps3?.ready?.then(() => resolve(window.ymaps3)).catch(reject);
+    };
+    script.onerror = () => {
+      monitoringMapRuntime.scriptPromise = null;
+      reject(new Error("Yandex Maps loader failed"));
+    };
+    document.head.appendChild(script);
+  });
+
+  return monitoringMapRuntime.scriptPromise;
+}
+
+function renderYandexMonitoringMap(ymaps3, locations, selectedLocation) {
+  const { YMap, YMapDefaultSchemeLayer, YMapDefaultFeaturesLayer, YMapMarker } = ymaps3;
+  if (monitoringMapRuntime.container !== ui.monitoringMapStage) {
+    destroyMonitoringMapInstance();
+    ui.monitoringMapStage.innerHTML = "";
+    monitoringMapRuntime.map = new YMap(ui.monitoringMapStage, {
+      location: buildMonitoringViewport(locations, selectedLocation)
+    });
+    monitoringMapRuntime.map
+      .addChild(new YMapDefaultSchemeLayer())
+      .addChild(new YMapDefaultFeaturesLayer());
+    monitoringMapRuntime.container = ui.monitoringMapStage;
+  }
+
+  const viewport = buildMonitoringViewport(locations, selectedLocation);
+  if (typeof monitoringMapRuntime.map.setLocation === "function") {
+    monitoringMapRuntime.map.setLocation(viewport);
+  } else if (typeof monitoringMapRuntime.map.update === "function") {
+    monitoringMapRuntime.map.update({ location: viewport });
+  }
+
+  monitoringMapRuntime.markers.forEach((marker) => {
+    monitoringMapRuntime.map.removeChild(marker);
+  });
+  const markerOffsets = buildMonitoringMarkerOffsets(locations);
+  monitoringMapRuntime.markers = locations.map((location) => {
+    const markerContent = document.createElement("button");
+    markerContent.type = "button";
+    markerContent.className = `monitoring-map-marker ${location.vehicle?.id === selectedLocation?.vehicle?.id ? "is-selected" : ""}`;
+    const offset = markerOffsets.get(location.vehicle?.id) || { x: 0, y: 0 };
+    markerContent.style.setProperty("--marker-offset-x", `${offset.x}px`);
+    markerContent.style.setProperty("--marker-offset-y", `${offset.y}px`);
+    markerContent.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      selectMonitoringVehicle(location.vehicle?.id);
+    });
+    const plate = document.createElement("span");
+    plate.className = "monitoring-map-marker-plate";
+    plate.textContent = location.vehicle?.plateNumber || "—";
+    markerContent.append(plate);
+    const marker = new YMapMarker({
+      coordinates: [location.latestPoint.lon, location.latestPoint.lat]
+    }, markerContent);
+    monitoringMapRuntime.map.addChild(marker);
+    return marker;
+  });
+}
+
+function destroyMonitoringMapInstance() {
+  if (monitoringMapRuntime.map && typeof monitoringMapRuntime.map.destroy === "function") {
+    monitoringMapRuntime.map.destroy();
+  }
+  monitoringMapRuntime.map = null;
+  monitoringMapRuntime.container = null;
+  monitoringMapRuntime.markers = [];
+}
+
+function destroyMonitoringMap() {
+  monitoringMapRuntime.requestId += 1;
+  destroyMonitoringMapInstance();
+  if (ui.monitoringMapStage) {
+    ui.monitoringMapStage.innerHTML = "";
+  }
+}
+
+function buildYandexMapsScriptUrl(config) {
+  const url = new URL(config.scriptUrl || defaultMapConfig.scriptUrl);
+  url.searchParams.set("apikey", config.apiKey);
+  url.searchParams.set("lang", config.lang || defaultMapConfig.lang);
+  if (config.csp && /\/2\.1(?:\/|$)/.test(url.pathname)) {
+    url.searchParams.set("csp", "true");
+  }
+  return url.toString();
+}
+
+function buildMonitoringViewport(locations, selectedLocation) {
+  const selectedPoint = selectedLocation?.latestPoint;
+  if (selectedPoint?.lat != null && selectedPoint?.lon != null) {
+    return {
+      center: [selectedPoint.lon, selectedPoint.lat],
+      zoom: 10,
+      duration: 240
+    };
+  }
+
+  if (locations.length === 1) {
+    const point = locations[0].latestPoint;
+    return {
+      center: [point.lon, point.lat],
+      zoom: 9,
+      duration: 240
+    };
+  }
+
+  const bounds = buildMonitoringBounds(locations);
+  return {
+    bounds: [
+      [bounds.minLon, bounds.minLat],
+      [bounds.maxLon, bounds.maxLat]
+    ],
+    duration: 240
+  };
+}
+
+function buildMonitoringBounds(locations) {
+  const latitudes = locations.map((item) => item.latestPoint.lat);
+  const longitudes = locations.map((item) => item.latestPoint.lon);
+  const minLat = Math.min(...latitudes);
+  const maxLat = Math.max(...latitudes);
+  const minLon = Math.min(...longitudes);
+  const maxLon = Math.max(...longitudes);
+  const latPadding = Math.max((maxLat - minLat) * 0.15, 0.08);
+  const lonPadding = Math.max((maxLon - minLon) * 0.15, 0.12);
+  return {
+    minLat: minLat - latPadding,
+    maxLat: maxLat + latPadding,
+    minLon: minLon - lonPadding,
+    maxLon: maxLon + lonPadding
+  };
+}
+
+function projectMonitoringPoint(point, bounds) {
+  const lonRange = bounds.maxLon - bounds.minLon || 1;
+  const latRange = bounds.maxLat - bounds.minLat || 1;
+  const left = ((point.lon - bounds.minLon) / lonRange) * 76 + 12;
+  const top = ((bounds.maxLat - point.lat) / latRange) * 68 + 14;
+  return {
+    left: left.toFixed(2),
+    top: top.toFixed(2)
+  };
+}
+
+function buildMonitoringMarkerOffsets(locations) {
+  const groups = new Map();
+  for (const location of locations) {
+    const point = location.latestPoint;
+    const vehicleId = location.vehicle?.id;
+    if (!point || !vehicleId) continue;
+    const key = `${point.lat.toFixed(4)}:${point.lon.toFixed(4)}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(vehicleId);
+  }
+  const offsets = new Map();
+  for (const vehicleIds of groups.values()) {
+    if (vehicleIds.length === 1) {
+      offsets.set(vehicleIds[0], { x: 0, y: 0 });
+      continue;
+    }
+    const columns = Math.ceil(Math.sqrt(vehicleIds.length));
+    const rows = Math.ceil(vehicleIds.length / columns);
+    vehicleIds.forEach((vehicleId, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      offsets.set(vehicleId, {
+        x: Math.round((column - (columns - 1) / 2) * 78),
+        y: Math.round((row - (rows - 1) / 2) * 36)
+      });
+    });
+  }
+  return offsets;
+}
+
+function hasMonitoringCoordinates(location) {
+  return Number.isFinite(location?.latestPoint?.lat) && Number.isFinite(location?.latestPoint?.lon);
+}
+
+function isYandexMapAvailable(config) {
+  return config?.provider === "yandex_maps" && Boolean(config.enabled && config.apiKey);
+}
+
+function normalizeMapConfig(payload) {
+  if (!payload || typeof payload !== "object") return { ...defaultMapConfig };
+  return {
+    provider: typeof payload.provider === "string" ? payload.provider : defaultMapConfig.provider,
+    enabled: Boolean(payload.enabled),
+    apiKey: typeof payload.apiKey === "string" ? payload.apiKey : defaultMapConfig.apiKey,
+    lang: typeof payload.lang === "string" ? payload.lang : defaultMapConfig.lang,
+    scriptUrl: typeof payload.scriptUrl === "string" ? payload.scriptUrl : defaultMapConfig.scriptUrl,
+    csp: payload.csp !== false
+  };
+}
+
+function normalizeMonitoringLocations(payload) {
+  return Array.isArray(payload) ? payload.filter((item) => item?.vehicle?.id) : [];
+}
+
+function getMonitoringLocationByVehicleId(vehicleId) {
+  return state.monitoring.locations.find((item) => item.vehicle?.id === vehicleId) || null;
+}
+
+function getFilteredMonitoringLocations() {
+  const vehicleIds = new Set(getFilteredMonitoringVehicles().map((vehicle) => vehicle.id));
+  return state.monitoring.locations.filter((item) => vehicleIds.has(item.vehicle?.id));
+}
+
+function resolveMonitoringSelectedVehicleId(preferredVehicleId = "", locations = getFilteredMonitoringLocations()) {
+  const availableVehicleIds = new Set(locations.map((item) => item.vehicle?.id).filter(Boolean));
+  if (preferredVehicleId && availableVehicleIds.has(preferredVehicleId)) return preferredVehicleId;
+  if (state.monitoring.filters.vehicleId && availableVehicleIds.has(state.monitoring.filters.vehicleId)) {
+    return state.monitoring.filters.vehicleId;
+  }
+  const orderVehicleId = state.orderWorkspace.detail?.assignments.find((assignment) => availableVehicleIds.has(assignment.vehicleId))?.vehicleId;
+  if (orderVehicleId) return orderVehicleId;
+  return locations[0]?.vehicle?.id || "";
+}
+
+function getSelectedMonitoringLocation(locations = getFilteredMonitoringLocations()) {
+  return locations.find((item) => item.vehicle?.id === state.monitoring.selectedVehicleId) || null;
+}
+
+function selectMonitoringVehicle(vehicleId) {
+  if (!vehicleId) return;
+  state.monitoring.selectedVehicleId = vehicleId;
+  window.location.hash = "#monitoring";
+  renderMonitoring();
+}
+
+async function openMonitoringOrder(orderId) {
+  if (!orderId) return;
+  state.activeOrderTab = "monitoring";
+  window.location.hash = "#orders";
+  await selectOrder(orderId);
+}
+
+function formatMonitoringSensorValue(value) {
+  if (value == null || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Да" : "Нет";
+  return String(value);
+}
+
+function formatMonitoringAuthType(authType) {
+  if (authType === "api_token") return "API токен";
+  if (authType === "login_password") return "Логин и пароль";
+  if (authType === "oauth") return "OAuth";
+  return authType || "Авторизация";
 }
 
 function renderOverview() {
@@ -3699,24 +5424,268 @@ function renderOverview() {
   `;
 }
 
+function renderCommercialOffice() {
+  if (!ui.crmSummary) return;
+
+  if (!state.sessionActive || !state.me) {
+    ui.crmSummary.innerHTML = "";
+    ui.crmState.innerHTML = renderWorkspaceState(
+      "empty",
+      "CRM появится после входа.",
+      "Войдите в кабинет менеджера, чтобы увидеть pre-order, договоренности и claims."
+    );
+    clearCommercialOfficeLists();
+    return;
+  }
+
+  if (!hasPermission("crm.read")) {
+    ui.crmSummary.innerHTML = "";
+    ui.crmState.innerHTML = renderWorkspaceState(
+      "empty",
+      "CRM недоступен для текущей роли.",
+      "Сервер не выдал право crm.read; раздел скрыт в навигации и недоступен через API."
+    );
+    clearCommercialOfficeLists();
+    return;
+  }
+
+  const workspace = state.commercialOffice || createEmptyCommercialOfficeState();
+  const metrics = workspace.metrics || createEmptyCommercialOfficeState().metrics;
+  const openRequests = (workspace.requests || []).filter((item) => item.status !== "converted" && item.status !== "lost");
+  const openClaims = (workspace.claims || []).filter((item) => item.status === "open" || item.status === "in_review");
+  const canManageCrm = hasPermission("crm.manage");
+
+  ui.crmSummary.innerHTML = [
+    renderMetricCard("CRM-карточки", metrics.cards, "Клиенты, перевозчики и партнеры"),
+    renderMetricCard("Активные клиенты", metrics.activeClients, "Карточки client в работе"),
+    renderMetricCard("Pre-order", metrics.openRequests, "Входящие запросы без заявки"),
+    renderMetricCard("Claims", metrics.openClaims, "Открытые претензии"),
+    renderMetricCard("Проблемные рейсы", metrics.problemTrips, "Открытые операционные сигналы"),
+    renderMetricCard("Маржа", formatMoney(metrics.marginAmount, "RUB"), `${metrics.marginPercent || 0}% по pre-order`)
+  ].join("");
+
+  ui.crmState.innerHTML = state.workspaceStatus.loading
+    ? renderWorkspaceState("loading", "CRM обновляется.", "Загружаю карточки, очереди, interactions и отчеты.")
+    : state.workspaceStatus.error
+      ? renderWorkspaceState(
+          "error",
+          "CRM workspace не обновился.",
+          state.workspaceStatus.error,
+          `<button type="button" class="ghost-button" data-action="role-workspace-refresh">Повторить</button>`
+        )
+      : (workspace.cards || []).length || openRequests.length || openClaims.length
+        ? ""
+        : renderWorkspaceState(
+            "empty",
+            "Коммерческий контур пуст.",
+            "Создайте CRM-карточку или входящий запрос, чтобы появились очереди менеджера."
+          );
+
+  ui.crmRequestQueue.innerHTML = openRequests.length
+    ? openRequests.slice(0, 12).map((request) => `
+        <div class="list-item">
+          <div class="list-item-head">
+            <strong>${escapeHtml(request.number || request.id)}</strong>
+            ${renderStatusBadge(request.status, statusTone(request.status))}
+          </div>
+          <p>${escapeHtml(request.title || formatCommercialDirection(request))}</p>
+          <div class="meta-line">
+            <span>${escapeHtml(formatCommercialDirection(request))}</span>
+            <span>${escapeHtml(lookupCounterpartyName(request.customerCounterpartyId) || "Клиент не выбран")}</span>
+            <span>${escapeHtml(formatMoney(request.targetPriceAmount, "RUB"))}</span>
+            <span>Маржа: ${escapeHtml(formatMoney(request.marginAmount, "RUB"))}</span>
+          </div>
+          ${canManageCrm
+            ? `<div class="table-actions"><button type="button" data-action="crm-request-convert" data-id="${escapeAttribute(request.id)}">Создать заявку</button></div>`
+            : ""}
+        </div>
+      `).join("")
+    : `<div class="empty-state">Открытых pre-order нет.</div>`;
+
+  ui.crmProblemQueue.innerHTML = (workspace.problemTrips || []).length
+    ? workspace.problemTrips.slice(0, 10).map((trip) => `
+        <div class="list-item">
+          <div class="list-item-head">
+            <strong>${escapeHtml(trip.orderNumber || trip.orderId)}</strong>
+            ${renderStatusBadge(`${trip.openIncidents} инцид.`, trip.openIncidents ? "warning" : "success")}
+          </div>
+          <p>${escapeHtml(trip.customerName || "Клиент не указан")}</p>
+          <div class="meta-line">
+            <span>Менеджер: ${escapeHtml(lookupUserName(trip.managerUserId) || "не назначен")}</span>
+            <span>Заявка: ${escapeHtml(lookupOrderNumber(trip.orderId) || trip.orderId)}</span>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">Проблемных рейсов по CRM-клиентам нет.</div>`;
+
+  ui.crmInteractions.innerHTML = (workspace.interactions || []).length
+    ? workspace.interactions.slice(0, 10).map((interaction) => `
+        <div class="list-item">
+          <div class="list-item-head">
+            <strong>${escapeHtml(displayLabel(interaction.channel))}</strong>
+            ${renderStatusBadge(interaction.direction || "inbound", "info")}
+          </div>
+          <p>${escapeHtml(interaction.summary)}</p>
+          <div class="meta-line">
+            <span>${escapeHtml(lookupCommercialSubject(interaction))}</span>
+            <span>${escapeHtml(formatDateTime(interaction.createdAt))}</span>
+            ${interaction.nextActionAt ? `<span>След.: ${escapeHtml(formatDateTime(interaction.nextActionAt))}</span>` : ""}
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">Истории взаимодействий пока нет.</div>`;
+
+  ui.crmClaims.innerHTML = openClaims.length
+    ? openClaims.slice(0, 12).map((claim) => `
+        <div class="list-item">
+          <div class="list-item-head">
+            <strong>${escapeHtml(claim.title)}</strong>
+            ${renderStatusBadge(claim.severity, claim.severity === "high" ? "danger" : "warning")}
+          </div>
+          <p>${escapeHtml(claim.description)}</p>
+          <div class="meta-line">
+            <span>${renderStatusBadge(claim.status, statusTone(claim.status))}</span>
+            <span>${escapeHtml(lookupCommercialClaimSubject(claim))}</span>
+            <span>${escapeHtml(formatDateTime(claim.createdAt))}</span>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">Открытых claims нет.</div>`;
+
+  ui.crmReports.innerHTML = [
+    renderCommercialReportTable("Клиенты", workspace.reports?.byClient),
+    renderCommercialReportTable("Направления", workspace.reports?.byDirection),
+    renderCommercialReportTable("Перевозчики", workspace.reports?.byCarrier),
+    renderCommercialReportTable("Менеджеры", workspace.reports?.byManager),
+    renderCommercialReportTable("Маржинальность", workspace.reports?.byMargin)
+  ].join("");
+}
+
+function clearCommercialOfficeLists() {
+  [
+    ui.crmRequestQueue,
+    ui.crmProblemQueue,
+    ui.crmInteractions,
+    ui.crmClaims,
+    ui.crmReports
+  ].forEach((node) => {
+    if (node) node.innerHTML = "";
+  });
+}
+
+function renderCommercialReportTable(title, report) {
+  const rows = report?.rows || [];
+  return `
+    <div class="list-stack">
+      <div class="list-item">
+        <div class="list-item-head">
+          <strong>${escapeHtml(title)}</strong>
+          ${renderStatusBadge(rows.length, rows.length ? "info" : "muted")}
+        </div>
+        <p>Итого: ${escapeHtml(formatMoney(report?.totals?.marginAmount || 0, "RUB"))} маржи · ${report?.totals?.openClaims || 0} claims.</p>
+      </div>
+      ${renderTable([
+        { label: "Группа", render: (row) => escapeHtml(row.label) },
+        { label: "Запросы", render: (row) => String(row.requestsCount || 0) },
+        { label: "Заявки", render: (row) => String(row.ordersCount || 0) },
+        { label: "Выручка", render: (row) => escapeHtml(formatMoney(row.revenueAmount, "RUB")) },
+        { label: "Маржа", render: (row) => escapeHtml(`${formatMoney(row.marginAmount, "RUB")} · ${row.marginPercent || 0}%`) },
+        { label: "Claims", render: (row) => String(row.openClaims || 0) }
+      ], rows.slice(0, 8), "Данных для отчета пока нет.")}
+    </div>
+  `;
+}
+
+function formatCommercialDirection(request) {
+  return compactText(request?.direction?.from, "->", request?.direction?.to);
+}
+
+function lookupCommercialSubject(interaction) {
+  if (interaction.cardId) return lookupCommercialCardLabel(interaction.cardId);
+  if (interaction.counterpartyId) return lookupCounterpartyName(interaction.counterpartyId) || interaction.counterpartyId;
+  if (interaction.clientRequestId) return lookupClientRequestNumber(interaction.clientRequestId) || interaction.clientRequestId;
+  if (interaction.orderId) return lookupOrderNumber(interaction.orderId) || interaction.orderId;
+  return displayLabel(interaction.subjectType || "interaction");
+}
+
+function lookupCommercialClaimSubject(claim) {
+  if (claim.cardId) return lookupCommercialCardLabel(claim.cardId);
+  if (claim.counterpartyId) return lookupCounterpartyName(claim.counterpartyId) || claim.counterpartyId;
+  if (claim.orderId) return lookupOrderNumber(claim.orderId) || claim.orderId;
+  if (claim.loadOrderId) return claim.loadOrderId;
+  return displayLabel(claim.subjectType || "claim");
+}
+
+function lookupCommercialCard(cardId) {
+  return state.commercialOffice.cards.find((card) => card.id === cardId);
+}
+
+function lookupCommercialCardLabel(cardId) {
+  const card = lookupCommercialCard(cardId);
+  if (!card) return cardId;
+  return lookupCounterpartyName(card.counterpartyId) || card.counterpartyId || card.id;
+}
+
+function lookupCommercialCardPartyKind(cardId) {
+  return lookupCommercialCard(cardId)?.partyKind || "client";
+}
+
+function lookupClientRequestNumber(requestId) {
+  return state.commercialOffice.requests.find((request) => request.id === requestId)?.number;
+}
+
 function renderTeam() {
   ui.organizationName.value = state.organization?.name ?? "";
-  ui.organizationTimezone.value = state.organization?.timezone ?? "Europe/Moscow";
+  syncTimezoneSelect(ui.organizationTimezone, state.organization?.timezone ?? defaultTimezone);
 
   const canReadUsers = hasPermission("users.read");
   const canCreateUsers = hasPermission("users.create");
   const canDisableUsers = hasPermission("users.disable");
+  const canManageRoles = hasPermission("roles.manage");
   const assignableRoles = getAssignableRoles();
-  const roleOptions = assignableRoles.map((role) => `<option value="${escapeHtml(role.code)}">${escapeHtml(roleLabel(role.code))}</option>`).join("");
+  const fixedRoles = getFixedRoles();
+  const customRoles = getCustomRoles();
+
   toggleFormDisabled(ui.organizationForm, !hasPermission("organizations.update"));
   toggleFormDisabled(ui.userForm, !canCreateUsers || assignableRoles.length === 0);
   toggleFormDisabled(ui.inviteForm, !canCreateUsers || assignableRoles.length === 0);
-  ui.userRole.innerHTML = roleOptions;
-  ui.inviteRole.innerHTML = roleOptions;
+  renderRoleAssignmentSelect(ui.userRole, assignableRoles);
+  renderRoleAssignmentSelect(ui.inviteRole, assignableRoles);
 
-  ui.rolesList.innerHTML = getVisibleRoles()
-    .map((role) => `<span class="token" title="${escapeAttribute(roleDescription(role.code))}">${escapeHtml(roleLabel(role.code))}</span>`)
-    .join("");
+  ui.rolesList.innerHTML = fixedRoles.length
+    ? fixedRoles.map((role) => `
+        <div class="list-item">
+          <div class="list-item-head">
+            <strong>${escapeHtml(roleLabel(role.code))}</strong>
+            ${renderStatusBadge("fixed", "info")}
+          </div>
+          <p>${escapeHtml(roleDescription(role.code))}</p>
+          <div class="meta-line">
+            <span>${escapeHtml(formatPermissionCount(role.permissions))}</span>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty-state">Базовые роли не загружены.</div>`;
+
+  ui.customRolesList.innerHTML = customRoles.length
+    ? customRoles.map((role) => `
+        <div class="list-item">
+          <div class="list-item-head">
+            <strong>${escapeHtml(roleLabel(role.code))}</strong>
+            ${renderStatusBadge(role.status, statusTone(role.status))}
+          </div>
+          <p>${escapeHtml(role.description || "Описание не указано.")}</p>
+          <div class="meta-line">
+            <span>Пользовательская должность</span>
+            <span>${escapeHtml(formatPermissionCount(role.permissions))}</span>
+          </div>
+          ${canManageRoles ? `<div class="table-actions"><button type="button" class="ghost-button" data-action="role-edit" data-code="${escapeAttribute(role.code)}">Изменить</button></div>` : ""}
+        </div>
+      `).join("")
+    : `<div class="empty-state">Пользовательских должностей нет.</div>`;
+
+  ui.roleEditorCard.hidden = !canManageRoles;
+  if (canManageRoles) applyRoleEditorState();
 
   if (!canReadUsers) {
     ui.usersList.innerHTML = `<div class="empty-state">Этот раздел доступен руководителю и сотрудникам с правом управления командой.</div>`;
@@ -3776,30 +5745,286 @@ function renderTeam() {
     : `<div class="empty-state">Дополнительные возможности не настроены.</div>`;
 }
 
+function createEmptyRolePermissionCatalog() {
+  return {
+    permissions: [],
+    blocks: []
+  };
+}
+
+function createEmptyRoleEditor() {
+  return {
+    code: "",
+    name: "",
+    description: "",
+    permissions: [],
+    status: "active"
+  };
+}
+
+function renderRoleAssignmentSelect(select, roles) {
+  const selectedValue = select.value;
+  select.innerHTML = roles.length
+    ? roles.map((role) => `<option value="${escapeAttribute(role.code)}">${escapeHtml(roleLabel(role.code))}</option>`).join("")
+    : `<option value="">Нет доступных должностей</option>`;
+  restoreSelectValue(select, selectedValue);
+  if (!select.value && roles[0]) select.value = roles[0].code;
+}
+
+function applyRoleEditorState() {
+  syncRoleEditorState();
+  const draft = state.roleEditor;
+  ui.roleName.value = draft.name;
+  ui.roleDescription.value = draft.description;
+  ui.rolePermissionMatrix.innerHTML = renderRolePermissionMatrix();
+  ui.roleEditorMeta.innerHTML = draft.code
+    ? `
+        <span>Редактирование должности</span>
+        <span>${escapeHtml(formatPermissionCount(draft.permissions))}</span>
+        ${renderStatusBadge(draft.status, statusTone(draft.status))}
+      `
+    : `
+        <span>Новая пользовательская должность</span>
+        <span>${escapeHtml(formatPermissionCount(draft.permissions))}</span>
+      `;
+  ui.roleSubmitButton.textContent = draft.code ? "Сохранить должность" : "Создать должность";
+  ui.roleResetButton.textContent = draft.code ? "Новая должность" : "Очистить";
+  ui.roleArchiveButton.hidden = !draft.code;
+  ui.roleArchiveButton.textContent = draft.status === "archived" ? "Вернуть в работу" : "Перевести в архив";
+}
+
+function renderRolePermissionMatrix() {
+  const blocks = normalizeRolePermissionBlocks();
+  if (!blocks.length) return `<div class="empty-state">Каталог прав недоступен.</div>`;
+
+  return `
+    <div class="table-frame permission-matrix-frame">
+      <table class="permission-matrix-table">
+        <thead>
+          <tr>
+            <th>Блок</th>
+            <th>Просмотр</th>
+            <th>Управление</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${blocks.map((block) => `
+            <tr>
+              <td>
+                <div class="permission-block-title">
+                  <strong>${escapeHtml(block.label || displayLabel(block.key))}</strong>
+                  ${block.description ? `<span class="permission-block-copy">${escapeHtml(block.description)}</span>` : ""}
+                </div>
+              </td>
+              <td>${renderRolePermissionCell(block.viewPermissions)}</td>
+              <td>${renderRolePermissionCell(block.managePermissions)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderRolePermissionCell(permissions = []) {
+  if (!permissions.length) return `<span class="permission-empty">—</span>`;
+  const selectedPermissions = new Set(state.roleEditor.permissions);
+  return `
+    <div class="permission-list">
+      ${permissions.map((permission) => `
+        <label class="permission-option" title="${escapeAttribute(permission)}">
+          <input
+            type="checkbox"
+            name="rolePermission"
+            value="${escapeAttribute(permission)}"
+            ${selectedPermissions.has(permission) ? "checked" : ""}
+          >
+          <span>${escapeHtml(permissionActionLabel(permission))}</span>
+        </label>
+      `).join("")}
+    </div>
+  `;
+}
+
+function normalizeRolePermissionBlocks() {
+  const permissionPool = Array.from(new Set([
+    ...(state.rolePermissionCatalog.permissions || []),
+    ...(state.roleEditor.permissions || [])
+  ].filter(Boolean)));
+  const availablePermissions = new Set(permissionPool);
+  const seenPermissions = new Set();
+  const blocks = (state.rolePermissionCatalog.blocks || []).map((block) => ({
+    key: block.key,
+    label: block.label,
+    description: block.description,
+    viewPermissions: Array.from(new Set((block.viewPermissions || []).filter((permission) => {
+      if (!permission || (availablePermissions.size && !availablePermissions.has(permission)) || seenPermissions.has(permission)) return false;
+      seenPermissions.add(permission);
+      return true;
+    }))),
+    managePermissions: Array.from(new Set((block.managePermissions || []).filter((permission) => {
+      if (!permission || (availablePermissions.size && !availablePermissions.has(permission)) || seenPermissions.has(permission)) return false;
+      seenPermissions.add(permission);
+      return true;
+    })))
+  }));
+
+  const extraPermissions = permissionPool.filter((permission) => !seenPermissions.has(permission));
+  if (extraPermissions.length) {
+    blocks.push({
+      key: "other",
+      label: "Дополнительно",
+      description: "",
+      viewPermissions: extraPermissions.filter((permission) => isViewPermission(permission)),
+      managePermissions: extraPermissions.filter((permission) => !isViewPermission(permission))
+    });
+  }
+
+  return blocks.filter((block) => block.viewPermissions.length || block.managePermissions.length);
+}
+
+function isViewPermission(permission) {
+  const action = permission.split(".").pop() || "";
+  return ["read", "view"].includes(action);
+}
+
+function permissionActionLabel(permission) {
+  const action = permission.split(".").pop() || permission;
+  return permissionActionLabels[action] || displayLabel(action).replaceAll("_", " ");
+}
+
+function roleToEditorDraft(role) {
+  return {
+    code: role.code || "",
+    name: role.name || "",
+    description: role.description || "",
+    permissions: Array.from(new Set((role.permissions || []).filter(Boolean))),
+    status: role.status || "active"
+  };
+}
+
+function resetRoleEditor() {
+  state.roleEditor = createEmptyRoleEditor();
+}
+
+function selectRoleForEditing(roleCode) {
+  state.roleEditor = roleToEditorDraft(requireEditableRole(roleCode));
+  renderTeam();
+  ui.roleName.focus();
+}
+
+function syncRoleEditorDraftFromForm() {
+  if (ui.roleEditorCard.hidden) return;
+  state.roleEditor = {
+    ...state.roleEditor,
+    name: ui.roleName.value.trim(),
+    description: ui.roleDescription.value.trim(),
+    permissions: Array.from(ui.rolePermissionMatrix.querySelectorAll("input[name='rolePermission']:checked")).map((input) => input.value)
+  };
+}
+
+function syncRoleEditorState() {
+  const availablePermissions = state.rolePermissionCatalog.permissions.length
+    ? new Set(state.rolePermissionCatalog.permissions)
+    : null;
+
+  if (!state.roleEditor.code) {
+    state.roleEditor.permissions = availablePermissions
+      ? state.roleEditor.permissions.filter((permission) => availablePermissions.has(permission))
+      : state.roleEditor.permissions;
+    return;
+  }
+
+  const role = state.roles.find((item) => item.code === state.roleEditor.code && item.kind === "custom");
+  if (!role) {
+    state.roleEditor = createEmptyRoleEditor();
+    return;
+  }
+
+  state.roleEditor = {
+    ...state.roleEditor,
+    status: role.status || "active",
+    name: state.roleEditor.name,
+    description: state.roleEditor.description,
+    permissions: availablePermissions
+      ? state.roleEditor.permissions.filter((permission) => availablePermissions.has(permission))
+      : state.roleEditor.permissions
+  };
+}
+
+function requireEditableRole(roleCode) {
+  const role = state.roles.find((item) => item.code === roleCode && item.kind === "custom");
+  if (!role) throw new Error("Выберите пользовательскую должность.");
+  return role;
+}
+
 function getVisibleRoles() {
-  if (hasRole("system_admin")) return state.roles;
-  return state.roles.filter((role) => role.code !== "system_admin" && role.code !== "integration_user");
+  const roles = hasRole("system_admin")
+    ? state.roles
+    : state.roles.filter((role) => role.code !== "system_admin" && role.code !== "integration_user");
+  return sortRoles(roles);
+}
+
+function getFixedRoles() {
+  return getVisibleRoles().filter((role) => role.kind === "fixed");
+}
+
+function getCustomRoles() {
+  return getVisibleRoles().filter((role) => role.kind === "custom");
+}
+
+function sortRoles(roles = []) {
+  return [...roles].sort((left, right) => {
+    if (left.kind !== right.kind) return left.kind === "fixed" ? -1 : 1;
+    if (left.kind === "fixed") {
+      const leftIndex = fixedRoleDisplayOrder.indexOf(left.code);
+      const rightIndex = fixedRoleDisplayOrder.indexOf(right.code);
+      return (leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex) - (rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex);
+    }
+    if (left.status !== right.status) return left.status === "active" ? -1 : 1;
+    return roleLabel(left.code).localeCompare(roleLabel(right.code), "ru");
+  });
 }
 
 function getAssignableRoles() {
   if (!hasPermission("users.create")) return [];
-  if (hasRole("system_admin")) return state.roles;
-  if (hasRole("organization_admin") || hasRole("manager")) {
-    return state.roles.filter((role) => assignableEmployeeRoleCodes.has(role.code));
+  const activeRoles = getVisibleRoles().filter((role) => role.status === "active");
+  if (hasRole("system_admin")) return activeRoles;
+  if (hasRole("organization_admin")) {
+    return activeRoles.filter((role) => role.kind === "custom" || organizationAssignableRoleCodes.has(role.code));
   }
+  if (hasRole("manager")) return activeRoles.filter((role) => managerAssignableRoleCodes.has(role.code));
   return [];
 }
 
 function roleLabel(roleCode) {
-  return roleCatalog[roleCode]?.label ?? displayLabel(roleCode);
+  const role = state.roles.find((item) => item.code === roleCode);
+  if (role?.kind === "custom" && role.name) return role.name;
+  return roleCatalog[roleCode]?.label ?? role?.name ?? displayLabel(roleCode);
 }
 
 function roleDescription(roleCode) {
-  return roleCatalog[roleCode]?.description ?? "Рабочая роль сотрудника.";
+  const role = state.roles.find((item) => item.code === roleCode);
+  if (role?.kind === "custom") return role.description || "Пользовательская должность.";
+  return roleCatalog[roleCode]?.description ?? role?.description ?? "Рабочая роль сотрудника.";
 }
 
 function formatRoleCodes(roleCodes = []) {
   return roleCodes.map((roleCode) => roleLabel(roleCode)).join(", ") || "Роль не назначена";
+}
+
+function formatPermissionCount(permissions = []) {
+  const count = Array.isArray(permissions) ? permissions.length : 0;
+  return `${count} ${pluralize(count, "право", "права", "прав")}`;
+}
+
+function pluralize(value, one, few, many) {
+  const absolute = Math.abs(Number(value)) % 100;
+  const lastDigit = absolute % 10;
+  if (absolute > 10 && absolute < 20) return many;
+  if (lastDigit > 1 && lastDigit < 5) return few;
+  if (lastDigit === 1) return one;
+  return many;
 }
 
 function hasRole(roleCode) {
@@ -3886,7 +6111,7 @@ function renderAdminPlatform() {
 
   if (billingAccount) {
     ui.adminBillingEdition.value = billingAccount.edition || "school";
-    ui.adminBillingStatus.value = billingAccount.licenseStatus || "trial";
+    ui.adminBillingStatus.value = billingAccount.licenseStatus || "active";
     ui.adminBillingFrom.value = toDateInputValue(billingAccount.licenseFrom);
     ui.adminBillingTo.value = toDateInputValue(billingAccount.licenseTo);
     ui.adminBillingSeats.value = String(billingAccount.seatsIncluded ?? 1);
@@ -3899,7 +6124,6 @@ function renderAdminPlatform() {
       <span>Модулей: ${modules.length}</span>
       <span>Включено: ${modules.filter((item) => item.enabled).length}</span>
       <span>Доступно: ${modules.filter((item) => getAdminModuleEffective(item).available).length}</span>
-      <span>Тариф: ${escapeHtml(displayLabel(billingAccount?.edition) || "—")}</span>
     </div>
   `;
   ui.adminModulesList.innerHTML = modules.length
@@ -3908,13 +6132,11 @@ function renderAdminPlatform() {
         return `
           <div class="list-item">
             <div class="list-item-head">
-              <strong>${escapeHtml(module.label)}</strong>
+              <strong>${escapeHtml(adminModuleLabel(module))}</strong>
               ${renderStatusBadge(module.enabled ? "enabled" : "disabled", module.enabled ? "success" : "warning")}
             </div>
-            <p>${escapeHtml(module.description || module.key)}</p>
+            <p>${escapeHtml(adminModuleDescription(module))}</p>
             <div class="meta-line">
-              <span>${escapeHtml(module.key)}</span>
-              <span>тариф: ${escapeHtml(displayLabel(module.minimumEdition))}</span>
               <span>доступ: ${renderStatusBadge(effective.available ? "available" : "blocked", effective.available ? "success" : "danger")}</span>
               ${effective.earlyAccessEnabled ? `<span>${renderStatusBadge("early_access", "info")}</span>` : ""}
             </div>
@@ -3933,7 +6155,7 @@ function renderAdminPlatform() {
             <strong>${escapeHtml(schema.label)}</strong>
             ${renderStatusBadge(schema.required ? "required" : "optional", schema.required ? "warning" : "info")}
           </div>
-          <p>${escapeHtml(`${schema.entityType}.${schema.fieldKey}`)}</p>
+          <p>${escapeHtml(fieldEntityLabel(schema.entityType))}</p>
           <div class="meta-line">
             <span>${renderStatusBadge(schema.visible ? "visible" : "hidden", schema.visible ? "success" : "danger")}</span>
             <span>${escapeHtml(schema.helpText || "Без подсказки")}</span>
@@ -3997,7 +6219,7 @@ function renderAdminPlatform() {
           </div>
         </div>
       `
-    : `<div class="empty-state">Лицензия пока не настроена.</div>`;
+    : `<div class="empty-state">Настройки пока не заполнены.</div>`;
 
   ui.adminBillingDocumentsList.innerHTML = `
     <div class="list-stack">
@@ -4075,8 +6297,9 @@ function renderRegistry() {
         label: "Действия",
         render: (item) => `
           <div class="table-actions">
-            ${config.editable ? `<button type="button" class="ghost-button" data-action="registry-edit" data-id="${item.id}">Изменить</button>` : ""}
-            <button type="button" class="ghost-button" data-action="registry-archive" data-id="${item.id}">Архив</button>
+            ${state.activeRegistry === "counterparties" && item.type === "carrier" ? `<button type="button" class="ghost-button" data-action="carrier-profile-open" data-id="${escapeAttribute(item.id)}">Профиль</button>` : ""}
+            ${config.editable ? `<button type="button" class="ghost-button" data-action="registry-edit" data-id="${escapeAttribute(item.id)}">Изменить</button>` : ""}
+            <button type="button" class="ghost-button" data-action="registry-archive" data-id="${escapeAttribute(item.id)}">Архив</button>
           </div>
         `
       }
@@ -4084,11 +6307,127 @@ function renderRegistry() {
     records,
     "В выбранном справочнике пока нет записей."
   );
+  renderCarrierProfile();
 
   Array.from(ui.registryTabs.querySelectorAll("button")).forEach((button) => {
     button.dataset.action = "registry-tab";
     button.classList.toggle("is-active", button.dataset.entity === state.activeRegistry);
   });
+}
+
+function renderCarrierProfile() {
+  if (!ui.registryCarrierProfileCard || !ui.registryCarrierProfile) return;
+  const profileState = state.carrierProfile;
+  const visible = state.activeRegistry === "counterparties" && Boolean(profileState.selectedCounterpartyId || profileState.data);
+  ui.registryCarrierProfileCard.hidden = !visible;
+  if (!visible) {
+    ui.registryCarrierProfile.innerHTML = "";
+    return;
+  }
+
+  if (profileState.loading) {
+    ui.registryCarrierProfile.innerHTML = `<div class="empty-state">Загрузка профиля перевозчика.</div>`;
+    return;
+  }
+
+  const profile = profileState.data;
+  if (!profile) {
+    ui.registryCarrierProfile.innerHTML = `<div class="empty-state">Выберите перевозчика в реестре.</div>`;
+    return;
+  }
+
+  const counterparty = profile.counterparty || {};
+  const quality = profile.quality || {};
+  const activeBlocks = (profile.blockReasons || []).filter((item) => !item.resolvedAt);
+  const history = (profile.history || []).slice(-8).reverse();
+
+  ui.registryCarrierProfile.innerHTML = `
+    <div class="card-head row-space">
+      <div>
+        <h3>${escapeHtml(counterparty.name || "Профиль перевозчика")}</h3>
+        <p>${escapeHtml(compactText(counterparty.inn, counterparty.kpp, counterparty.contactPhone) || "Карточка перевозчика")}</p>
+      </div>
+      <button type="button" class="ghost-button" data-action="carrier-quality-recalculate" data-id="${escapeAttribute(counterparty.id)}">Пересчитать качество</button>
+    </div>
+    <div class="inline-stats">
+      ${renderInlineStat("Quality score", `${quality.score ?? "—"} / ${quality.grade ?? "—"}`)}
+      ${renderInlineStat("Заявки loads", (profile.loadOrders || []).length)}
+      ${renderInlineStat("Заказы TMS", (profile.orders || []).length)}
+      ${renderInlineStat("Документы", (profile.documents || []).length)}
+      ${renderInlineStat("Оплаты", (profile.payments || []).length)}
+      ${renderInlineStat("Открытые инциденты", (profile.incidents || []).filter((item) => item.status === "open").length)}
+    </div>
+    <div class="two-column-grid bordered-top">
+      <div class="list-stack">
+        <h4>Причины качества</h4>
+        ${(quality.reasons || []).length
+          ? quality.reasons.map((reason) => `<div class="list-item"><p>${escapeHtml(reason)}</p></div>`).join("")
+          : `<div class="empty-state">Причины пока не рассчитаны.</div>`}
+      </div>
+      <div class="list-stack">
+        <h4>Активные блокировки</h4>
+        ${activeBlocks.length
+          ? activeBlocks.map((reason) => `
+              <div class="list-item">
+                <div class="list-item-head">
+                  <strong>${escapeHtml(displayLabel(reason.code))}</strong>
+                  ${renderStatusBadge("blocked", "danger")}
+                </div>
+                <p>${escapeHtml(reason.comment || "Без комментария")}</p>
+                <span>${escapeHtml(formatDateTime(reason.createdAt) || "—")}</span>
+              </div>
+            `).join("")
+          : `<div class="empty-state">Активных блокировок нет.</div>`}
+      </div>
+    </div>
+    <div class="two-column-grid bordered-top">
+      <div class="list-stack">
+        <h4>Правила исправления карточки</h4>
+        ${(profile.correctionRules || []).length
+          ? profile.correctionRules.map((rule) => `
+              <div class="list-item">
+                <div class="list-item-head">
+                  <strong>${escapeHtml(displayLabel(rule.kind))}</strong>
+                  ${renderStatusBadge(rule.action, "info")}
+                </div>
+                <p>${escapeHtml(rule.reason)}</p>
+                <span>${escapeHtml(rule.targetCounterpartyId ? `Цель: ${lookupCounterpartyName(rule.targetCounterpartyId) || rule.targetCounterpartyId}` : "Без целевой карточки")}</span>
+              </div>
+            `).join("")
+          : `<div class="empty-state">Правила исправления не заданы.</div>`}
+      </div>
+      <div class="list-stack">
+        <h4>История изменений</h4>
+        ${history.length
+          ? history.map((event) => `
+              <div class="list-item">
+                <div class="list-item-head">
+                  <strong>${escapeHtml(displayLabel(event.action))}</strong>
+                  <span>${escapeHtml(formatDateTime(event.createdAt) || "—")}</span>
+                </div>
+                <p>${escapeHtml(formatCounterpartyChangeSummary(event))}</p>
+              </div>
+            `).join("")
+          : `<div class="empty-state">История пуста.</div>`}
+      </div>
+    </div>
+    <div class="table-frame bordered-top">
+      ${renderTable([
+        { label: "Заказ", render: (order) => escapeHtml(order.number || order.id) },
+        { label: "Статус", render: (order) => renderStatusBadge(order.status, statusTone(order.status)) },
+        { label: "План", render: (order) => escapeHtml(compactText(formatDateTime(order.plannedStartAt), formatDateTime(order.plannedEndAt)) || "—") }
+      ], profile.orders || [], "Связанных заказов TMS пока нет.")}
+    </div>
+  `;
+}
+
+function formatCounterpartyChangeSummary(event) {
+  const keys = Object.keys(event.changes || {});
+  if (keys.length) return keys.join(", ");
+  if (event.payload?.matchedBy) return `Совпадение: ${event.payload.matchedBy}`;
+  if (event.payload?.reason?.comment) return event.payload.reason.comment;
+  if (event.payload?.rule?.reason) return event.payload.rule.reason;
+  return "Без изменений полей.";
 }
 
 function renderPlanning() {
@@ -4293,7 +6632,9 @@ function renderOrdersTable() {
     const matchesStatus = state.orderFilters.status === "all" || order.status === state.orderFilters.status;
     const search = state.orderFilters.search.trim().toLowerCase();
     const cargo = order.cargo?.name?.toLowerCase() ?? "";
-    const matchesSearch = !search || order.number.toLowerCase().includes(search) || cargo.includes(search);
+    const matchesSearch = search === "__mine__"
+      ? order.responsibleUserId === state.me?.id
+      : !search || order.number.toLowerCase().includes(search) || cargo.includes(search);
     return matchesStatus && matchesSearch;
   });
 
@@ -6175,25 +8516,6 @@ function renderSupport() {
     : `<div class="empty-state">Под выбранные фильтры событий аудита нет.</div>`;
 }
 
-function renderApiLog() {
-  ui.apiLog.textContent = state.apiLog
-    .map((entry) => {
-      return `${entry.time} [${displayLabel(entry.tone)}] ${formatEventAction(entry.action)}\n${JSON.stringify(sanitizeApiPayload(entry.payload), null, 2)}`;
-    })
-    .join("\n\n");
-}
-
-function appendApiLog(action, payload, tone = "success") {
-  state.apiLog.unshift({
-    time: new Date().toLocaleTimeString("ru-RU"),
-    action,
-    tone,
-    payload: sanitizeLogPayload(payload)
-  });
-  state.apiLog = state.apiLog.slice(0, 30);
-  renderApiLog();
-}
-
 function syncSelectOptions() {
   renderVehicleSelect(ui.startOrderVehicleId);
   renderDriverSelect(ui.startOrderDriverId);
@@ -6201,8 +8523,14 @@ function syncSelectOptions() {
   renderOrderSelect(ui.startReturnOrderId);
   renderUserSelect(ui.monitoringLogistFilter, true);
   renderVehicleSelect(ui.monitoringVehicleFilter);
+  renderMonitoringTrailerTypeFilter();
+  renderMonitoringProviderOptions();
   renderCounterpartySelect(ui.orderCustomerId, true);
   renderUserSelect(ui.orderResponsibleUserId, true);
+  renderUserSelect(ui.crmCardManagerId, true);
+  renderCommercialCardSelect(ui.crmInteractionCardId);
+  renderCommercialCardSelect(ui.crmClaimCardId);
+  renderOrderSelect(ui.crmClaimOrderId);
   renderVehicleSelect(ui.planningVehicleId);
   renderVehicleSelect(ui.planningCommentVehicleId);
   renderVehicleSelect(ui.fmsMaintenanceVehicleId);
@@ -6224,6 +8552,7 @@ function syncSelectOptions() {
   syncAdminModuleForm();
   syncAdminFieldSchemaForm();
   syncMonitoringFilterControls();
+  syncMonitoringProviderForm();
 }
 
 function renderUserSelect(select, allowEmpty = false) {
@@ -6242,12 +8571,83 @@ function renderCounterpartySelect(select, allowEmpty = false) {
   restoreSelectValue(select, selectedValue);
 }
 
+function renderCommercialCardSelect(select) {
+  const selectedValue = select.value;
+  const options = state.commercialOffice.cards.map((card) => `
+    <option value="${card.id}">${escapeHtml(`${lookupCommercialCardLabel(card.id)} · ${displayLabel(card.partyKind)}`)}</option>
+  `).join("");
+  select.innerHTML = `<option value="">Выберите CRM-карточку</option>${options}`;
+  restoreSelectValue(select, selectedValue);
+}
+
 function renderVehicleSelect(select) {
   const selectedValue = select.value;
   select.innerHTML = `<option value="">Выберите машину</option>${state.masterData.vehicles.map((item) => `
     <option value="${item.id}">${escapeHtml(item.plateNumber)}</option>
   `).join("")}`;
   restoreSelectValue(select, selectedValue);
+}
+
+function renderMonitoringTrailerTypeFilter() {
+  const selectedValue = state.monitoring.filters.trailerType;
+  const trailerTypes = getTrailerTypeOptions();
+  ui.monitoringTrailerTypeFilter.innerHTML = `
+    <option value="">Все типы прицепов</option>
+    ${trailerTypes.map((item) => `<option value="${escapeAttribute(item)}">${escapeHtml(item)}</option>`).join("")}
+  `;
+  restoreSelectValue(ui.monitoringTrailerTypeFilter, selectedValue);
+}
+
+function renderMonitoringProviderOptions() {
+  const selectedValue = ui.monitoringProvider.value;
+  ui.monitoringProvider.innerHTML = monitoringProviderCatalog.map((provider) => `
+    <option value="${escapeAttribute(provider.code)}" ${provider.supported ? "" : "disabled"}>
+      ${escapeHtml(provider.supported ? provider.label : `${provider.label} — скоро`)}
+    </option>
+  `).join("");
+  const fallbackProvider = monitoringProviderCatalog.find((item) => item.supported)?.code || monitoringProviderCatalog[0]?.code || "";
+  restoreSelectValue(ui.monitoringProvider, selectedValue || fallbackProvider);
+  if (!ui.monitoringProvider.value && fallbackProvider) {
+    ui.monitoringProvider.value = fallbackProvider;
+  }
+}
+
+function syncMonitoringProviderForm({ forceDefaults = false } = {}) {
+  const provider = ui.monitoringProvider.value;
+  const metadata = monitoringProviderCatalog.find((item) => item.code === provider) || monitoringProviderCatalog[0];
+  if (!metadata) return;
+
+  const authTypes = Array.isArray(metadata.authTypes) && metadata.authTypes.length
+    ? metadata.authTypes
+    : ["login_password"];
+  const selectedAuthType = authTypes.includes(ui.monitoringProviderAuthType.value)
+    ? ui.monitoringProviderAuthType.value
+    : metadata.defaultAuthType || authTypes[0];
+  ui.monitoringProviderAuthType.innerHTML = authTypes.map((authType) => `
+    <option value="${escapeAttribute(authType)}">${escapeHtml(formatMonitoringAuthType(authType))}</option>
+  `).join("");
+  ui.monitoringProviderAuthType.value = selectedAuthType;
+
+  if (forceDefaults || !document.querySelector("#monitoringProviderName").value.trim()) {
+    document.querySelector("#monitoringProviderName").value = metadata.defaultConnectionName || metadata.label;
+  }
+  if (forceDefaults || !ui.monitoringProviderUrl.value.trim()) {
+    ui.monitoringProviderUrl.value = metadata.defaultBaseUrl || "";
+  }
+  ui.monitoringProviderUrl.placeholder = metadata.defaultBaseUrl || "https://";
+  ui.monitoringProviderUsername.placeholder = metadata.defaultAuthType === "api_token" ? "" : "dispatcher";
+  ui.monitoringProviderToken.placeholder = "Токен доступа провайдера";
+
+  const tokenAuth = ui.monitoringProviderAuthType.value === "api_token";
+  ui.monitoringProviderUsernameRow.hidden = tokenAuth;
+  ui.monitoringProviderPasswordRow.hidden = tokenAuth;
+  ui.monitoringProviderTokenRow.hidden = !tokenAuth;
+  ui.monitoringProviderUsername.disabled = tokenAuth;
+  ui.monitoringProviderPassword.disabled = tokenAuth;
+  ui.monitoringProviderToken.disabled = !tokenAuth;
+  ui.monitoringProviderHint.textContent = metadata.supported
+    ? "Подключение сохраняется в tracking backend. Сейчас поддержан только Wialon."
+    : "Поддержка этого провайдера в web-слое пока не включена.";
 }
 
 function renderDriverSelect(select) {
@@ -6376,7 +8776,7 @@ function syncAdminModuleOptions() {
   const selectedValue = ui.adminModuleKey.value;
   const modules = state.adminPlatform.modules || [];
   ui.adminModuleKey.innerHTML = modules.map((item) => `
-    <option value="${item.key}">${escapeHtml(item.label)}</option>
+    <option value="${item.key}">${escapeHtml(adminModuleLabel(item))}</option>
   `).join("");
   restoreSelectValue(ui.adminModuleKey, selectedValue || modules[0]?.key || "");
 }
@@ -6477,6 +8877,14 @@ function renderInlineStat(label, value) {
   `;
 }
 
+function getTrailerTypeOptions() {
+  return Array.from(new Set(
+    state.masterData.trailers
+      .map((item) => String(item.trailerType || "").trim())
+      .filter(Boolean)
+  )).sort((left, right) => left.localeCompare(right, "ru"));
+}
+
 function renderField(field, value) {
   const renderedValue = field.type === "number"
     ? escapeAttribute(value ?? "")
@@ -6491,6 +8899,30 @@ function renderField(field, value) {
             <option value="${escapeHtml(option)}" ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>
           `).join("")}
         </select>
+      </label>
+    `;
+  }
+
+  if (field.suggestionSource === "trailerTypes") {
+    const datalistId = `registry-${state.activeRegistry}-${field.key}-options`;
+    const options = getTrailerTypeOptions();
+    return `
+      <label>
+        ${escapeHtml(field.label)}
+        <input
+          name="${escapeHtml(field.key)}"
+          value="${renderedValue}"
+          ${field.required ? "required" : ""}
+          placeholder="${escapeAttribute(field.placeholder || "")}"
+          ${options.length ? `list="${escapeAttribute(datalistId)}"` : ""}
+        >
+        ${options.length
+          ? `
+              <datalist id="${escapeAttribute(datalistId)}">
+                ${options.map((option) => `<option value="${escapeAttribute(option)}"></option>`).join("")}
+              </datalist>
+            `
+          : ""}
       </label>
     `;
   }
@@ -6628,23 +9060,30 @@ function getFilteredMonitoringVehicles() {
     const query = filters.vehicleType.toLowerCase();
     vehicles = vehicles.filter((vehicle) => String(vehicle.vehicleType || "truck").toLowerCase().includes(query));
   }
+  if (filters.logistId) {
+    vehicles = vehicles.filter((vehicle) => {
+      const location = getMonitoringLocationByVehicleId(vehicle.id);
+      const orderId = location?.activeOrder?.id;
+      const order = orderId ? state.orders.find((item) => item.id === orderId) : null;
+      return order?.responsibleUserId === filters.logistId;
+    });
+  }
   if (filters.onlyMine && state.me) {
-    const selectedDetail = state.orderWorkspace.detail;
-    const selectedVehicleIds = new Set(
-      selectedDetail?.order.responsibleUserId === state.me.id
-        ? selectedDetail.assignments.map((assignment) => assignment.vehicleId).filter(Boolean)
-        : []
-    );
+    const selectedVehicleIds = new Set(state.monitoring.locations
+      .filter((location) => {
+        const orderId = location.activeOrder?.id;
+        const order = orderId ? state.orders.find((item) => item.id === orderId) : null;
+        return order?.responsibleUserId === state.me.id;
+      })
+      .map((location) => location.vehicle?.id)
+      .filter(Boolean));
     vehicles = selectedVehicleIds.size ? vehicles.filter((vehicle) => selectedVehicleIds.has(vehicle.id)) : [];
   }
-  if (filters.trailerType && state.orderWorkspace.detail) {
+  if (filters.trailerType) {
     const query = filters.trailerType.toLowerCase();
-    const vehicleIds = new Set(state.orderWorkspace.detail.assignments
-      .filter((assignment) => {
-        const trailer = state.masterData.trailers.find((item) => item.id === assignment.trailerId);
-        return trailer && String(trailer.trailerType || "").toLowerCase().includes(query);
-      })
-      .map((assignment) => assignment.vehicleId)
+    const vehicleIds = new Set(state.monitoring.locations
+      .filter((location) => String(location.trailer?.trailerType || "").toLowerCase().includes(query))
+      .map((location) => location.vehicle?.id)
       .filter(Boolean));
     vehicles = vehicles.filter((vehicle) => vehicleIds.has(vehicle.id));
   }
@@ -6681,26 +9120,117 @@ function hasPermission(permission) {
   return state.permissions.includes(permission);
 }
 
-function getAdminModuleEffective(module) {
-  const account = state.adminPlatform.billingAccount;
-  const editionAllowed = editionRank(account?.edition || "school") >= editionRank(module.minimumEdition || "school");
-  const earlyAccessEnabled = Boolean(module.earlyAccessFlagKey && isFeatureFlagEnabled(module.earlyAccessFlagKey));
-  const licenseActive = ["trial", "active", "grace"].includes(account?.licenseStatus || "trial");
-  return {
-    editionAllowed,
-    earlyAccessEnabled,
-    licenseActive,
-    available: Boolean(module.enabled) && licenseActive && (editionAllowed || earlyAccessEnabled)
+function syncPermissionBoundControls() {
+  const formRules = [
+    [ui.orderForm, "orders.create"],
+    [ui.planningBoardForm, "planning.manage"],
+    [ui.planningServiceWindowForm, "planning.manage"],
+    [ui.planningCommentForm, "planning.manage"],
+    [ui.planningRecommendationForm, "planning.recommend"],
+    [ui.fmsMaintenancePlanForm, "fms.manage"],
+    [ui.fmsServiceWorkForm, "fms.manage"],
+    [ui.fmsInspectionForm, "fms.evidence"],
+    [ui.fmsReleaseForm, "fms.release"],
+    [ui.loadOrderForm, "loads.manage"],
+    [ui.loadPartnerForm, "loads.manage"],
+    [ui.loadOfferForm, "loads.manage"],
+    [ui.loadResponseForm, "loads.manage"],
+    [ui.reportForm, "reports.read"],
+    [ui.integrationForm, "integrations.manage"],
+    [ui.integrationProviderForm, "integrations.manage"],
+    [ui.communicationSettingsForm, "communications.manage"],
+    [ui.communicationRuleForm, "communications.manage"],
+    [ui.communicationScheduleForm, "communications.manage"],
+    [ui.communicationThreadForm, "communications.manage"],
+    [ui.communicationMessageForm, "communications.manage"]
+  ];
+
+  formRules.forEach(([form, permission]) => applyPermissionBoundElement(form, permission));
+
+  const dynamicFormRules = {
+    "crm-card": "crm.manage",
+    "crm-request": "crm.manage",
+    "crm-interaction": "crm.manage",
+    "crm-claim": "crm.manage",
+    "order-point": "orders.update",
+    "order-assignment": "orders.assign",
+    "order-comment": "orders.update",
+    "route-calculate": "routes.calculate",
+    "route-template-create": "routes.manage",
+    "route-template-calculate": "routes.calculate",
+    "tracking-connect": "tracking.manage",
+    "document-generate": "documents.generate",
+    "document-upload": "files.upload",
+    "document-edo-connection": "documents.manage",
+    "document-certificate": "documents.certificates",
+    "document-edo-send": "documents.send",
+    "document-edo-status": "documents.read",
+    "document-original": "documents.manage",
+    "document-etrn": "documents.etrn",
+    "document-etrn-title-sign": "documents.sign",
+    "document-etrn-title-send": "documents.send",
+    "document-etrn-status": "documents.read",
+    "finance-price": "finance.manage_prices",
+    "finance-expense": "finance.manage_expenses",
+    "finance-invoice": "finance.manage_payments",
+    "finance-payment": "finance.manage_payments"
   };
+
+  Object.entries(dynamicFormRules).forEach(([kind, permission]) => {
+    document.querySelectorAll(`form[data-form="${kind}"]`).forEach((form) => applyPermissionBoundElement(form, permission));
+  });
+
+  const actionRules = {
+    "crm-request-convert": "crm.manage",
+    "registry-edit": "master_data.manage",
+    "registry-archive": "master_data.manage",
+    "carrier-quality-recalculate": "master_data.manage",
+    "order-status-apply": "orders.change_status",
+    "order-copy": "orders.create",
+    "order-return-draft": "orders.change_status",
+    "order-cancel": "orders.change_status",
+    "route-approve": "routes.manage",
+    "execution-evaluate": "execution.manage",
+    "tracking-simulate": "tracking.manage",
+    "tracking-pull-provider": "tracking.manage",
+    "planning-recommendation": "planning.recommend",
+    "fms-service-complete": "fms.manage",
+    "fms-service-quality-check": "fms.evidence",
+    "fms-service-release": "fms.release",
+    "integration-task-run": "integrations.manage",
+    "integration-task-retry": "integrations.manage",
+    "integration-provider-test": "integrations.manage",
+    "integration-provider-send": "integrations.manage",
+    "integration-dead-letter-replay": "integrations.manage",
+    "communication-task-close": "communications.manage",
+    "communication-schedule-run": "communications.manage"
+  };
+
+  Object.entries(actionRules).forEach(([action, permission]) => {
+    document.querySelectorAll(`button[data-action="${action}"]`).forEach((button) => applyPermissionBoundElement(button, permission));
+  });
 }
 
-function editionRank(edition) {
+function applyPermissionBoundElement(element, permission) {
+  if (!(element instanceof HTMLElement)) return;
+  const allowed = !permission || hasPermission(permission);
+  element.hidden = !allowed;
+  element.setAttribute("data-permission", permission || "");
+  if (element instanceof HTMLFormElement) {
+    toggleFormDisabled(element, !allowed);
+    return;
+  }
+  if ("disabled" in element) element.disabled = !allowed;
+}
+
+function getAdminModuleEffective(module) {
+  const earlyAccessEnabled = Boolean(module.earlyAccessFlagKey && isFeatureFlagEnabled(module.earlyAccessFlagKey));
   return {
-    school: 0,
-    growth: 1,
-    pro: 2,
-    enterprise: 3
-  }[edition] ?? 0;
+    editionAllowed: true,
+    earlyAccessEnabled,
+    licenseActive: true,
+    available: Boolean(module.enabled)
+  };
 }
 
 function isFeatureFlagEnabled(flagKey) {
@@ -6713,6 +9243,43 @@ function getFieldDefinition(entityType, fieldKey) {
 
 function getFieldSchema(entityType, fieldKey) {
   return state.adminPlatform.fieldSchemas.find((item) => item.entityType === entityType && item.fieldKey === fieldKey) || null;
+}
+
+function fieldEntityLabel(entityType) {
+  return {
+    order: "Форма заявки",
+    cargo: "Блок груза",
+    order_point: "Точка маршрута",
+    bid: "Ставка перевозчика"
+  }[entityType] || "Форма";
+}
+
+function adminModuleLabel(module) {
+  return adminModuleCopy(module.key).label || module.label || module.key;
+}
+
+function adminModuleDescription(module) {
+  return adminModuleCopy(module.key).description || module.description || "Рабочий раздел платформы.";
+}
+
+function adminModuleCopy(key) {
+  return {
+    start: { label: "Быстрый старт", description: "Первичная настройка компании и первая заявка" },
+    orders: { label: "Заявки", description: "Жизненный цикл рейсов и назначения транспорта" },
+    routing: { label: "Маршруты", description: "Адреса, маршруты и маршрутные шаблоны" },
+    tracking: { label: "Мониторинг", description: "Координаты машин и диагностика подключений" },
+    execution: { label: "Контроль рейсов", description: "ETA, инциденты и события по маршруту" },
+    planning: { label: "Планирование", description: "Доска доступности и рекомендации по технике" },
+    fms: { label: "Эксплуатация", description: "ТО, сервисные работы и готовность техники" },
+    loads: { label: "Загрузки", description: "Внешние заявки, аукционы и подбор транспорта" },
+    communications: { label: "Чаты и уведомления", description: "Входящие, задачи и переписка по заявкам" },
+    mobile_driver: { label: "Кабинет водителя", description: "Мобильный рабочий путь водителя" },
+    documents: { label: "Документы", description: "Шаблоны, ЭДО, ЭТрН и оригиналы" },
+    finance: { label: "Финансы", description: "Ставки, счета, оплаты и дебиторка по рейсам" },
+    reports: { label: "Отчеты", description: "Управленческая аналитика и выгрузки" },
+    integrations: { label: "Интеграции", description: "Обмен с внешними системами и сопоставление данных" },
+    fuel: { label: "Топливо", description: "Топливные карты, планы и заправки" }
+  }[key] || {};
 }
 
 function isFieldVisible(entityType, fieldKey) {
@@ -6781,8 +9348,7 @@ function lookupBillingDocumentNumber(documentId) {
 
 function billingStatusTone(status) {
   if (status === "active") return "success";
-  if (status === "trial") return "info";
-  if (status === "grace") return "warning";
+  if (status === "trial" || status === "grace") return "success";
   return "danger";
 }
 
@@ -6887,6 +9453,42 @@ function setBanner(tone, message) {
   ui.banner.textContent = message;
 }
 
+function populateTimezoneSelects() {
+  const options = buildTimezoneOptions();
+  syncTimezoneSelect(document.querySelector("#signupTimezone"), defaultTimezone, options);
+  syncTimezoneSelect(ui.organizationTimezone, defaultTimezone, options);
+}
+
+function syncTimezoneSelect(select, selectedValue = defaultTimezone, options = buildTimezoneOptions()) {
+  if (!select) return;
+  const knownValues = new Set(options.map((item) => item.value));
+  const allOptions = knownValues.has(selectedValue) || !selectedValue
+    ? options
+    : [...options, { value: selectedValue, label: selectedValue }];
+  select.innerHTML = allOptions
+    .map((item) => `<option value="${escapeAttribute(item.value)}">${escapeHtml(item.label)}</option>`)
+    .join("");
+  select.value = selectedValue || defaultTimezone;
+}
+
+function buildTimezoneOptions() {
+  const options = [{ value: defaultTimezone, label: "UTC+03:00 - Москва" }];
+  for (let offsetMinutes = -12 * 60; offsetMinutes <= 14 * 60; offsetMinutes += 60) {
+    if (offsetMinutes === 3 * 60) continue;
+    const value = formatUtcOffset(offsetMinutes);
+    options.push({ value, label: value });
+  }
+  return options;
+}
+
+function formatUtcOffset(offsetMinutes) {
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absolute = Math.abs(offsetMinutes);
+  const hours = String(Math.floor(absolute / 60)).padStart(2, "0");
+  const minutes = String(absolute % 60).padStart(2, "0");
+  return `UTC${sign}${hours}:${minutes}`;
+}
+
 function setDefaultDateInputs() {
   const now = new Date();
   const plusDay = new Date(now.getTime() + 24 * 60 * 60 * 1000);
@@ -6932,6 +9534,7 @@ function isSectionVisible(sectionId) {
 
 function defaultSectionHash() {
   if (!state.sessionActive || !state.me) return "#access";
+  if (canAccessSection("overview")) return "#overview";
   const firstWorkspaceLink = Array.from(document.querySelectorAll(".sidebar-nav a[href^='#']")).find((link) => {
     const sectionId = link.getAttribute("href")?.slice(1) ?? "";
     return sectionId !== "access" && canAccessSection(sectionId);
@@ -6943,15 +9546,34 @@ function navigateToWorkspace() {
   window.location.hash = defaultSectionHash();
 }
 
+function resolveActiveSectionId() {
+  const requestedSectionId = (window.location.hash || "").slice(1);
+  if (requestedSectionId && isSectionVisible(requestedSectionId)) return requestedSectionId;
+  return defaultSectionHash().slice(1);
+}
+
 function syncNavigationVisibility() {
+  document.body.classList.toggle("is-auth-screen", !state.sessionActive || !state.me);
+  const activeSectionId = resolveActiveSectionId();
+  const activeHash = `#${activeSectionId}`;
   const links = Array.from(document.querySelectorAll(".sidebar-nav a[href^='#']"));
   links.forEach((link) => {
     const sectionId = link.getAttribute("href")?.slice(1) ?? "";
+    const pageActive = link.getAttribute("href") === activeHash;
     link.hidden = !isSectionVisible(sectionId);
+    link.classList.toggle("active", pageActive);
+    if (pageActive) {
+      link.setAttribute("aria-current", "page");
+    } else {
+      link.removeAttribute("aria-current");
+    }
   });
 
   document.querySelectorAll(".shell-main > section.panel[id]").forEach((section) => {
-    section.hidden = !isSectionVisible(section.id);
+    const pageVisible = isSectionVisible(section.id) && section.id === activeSectionId;
+    section.hidden = !pageVisible;
+    section.setAttribute("aria-hidden", pageVisible ? "false" : "true");
+    section.classList.toggle("is-active-page", pageVisible);
   });
 
   document.querySelectorAll(".utility-bar a[href^='#']").forEach((link) => {
@@ -6961,10 +9583,7 @@ function syncNavigationVisibility() {
   });
 
   syncNavGroups();
-  const currentSectionId = (window.location.hash || "#access").slice(1);
-  if (!isSectionVisible(currentSectionId)) {
-    window.location.hash = defaultSectionHash();
-  }
+  if ((window.location.hash || "") !== activeHash) window.location.hash = activeHash;
 }
 
 function syncNavGroups() {
@@ -6984,13 +9603,8 @@ function syncNavGroups() {
 }
 
 function setupNavigation() {
-  const links = Array.from(document.querySelectorAll(".sidebar-nav a[href^='#']"));
-  const activate = () => {
-    const hash = window.location.hash || "#access";
-    links.forEach((link) => link.classList.toggle("active", link.getAttribute("href") === hash));
-  };
-  activate();
-  window.addEventListener("hashchange", activate);
+  syncNavigationVisibility();
+  window.addEventListener("hashchange", syncNavigationVisibility);
 }
 
 function downloadBase64File(filename, contentType, base64) {

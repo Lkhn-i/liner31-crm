@@ -14,7 +14,15 @@ export const reportPathMap = {
 };
 
 export const monitoringProviderCatalog = [
-  { code: "wialon", label: "Виалон (Wialon)", supported: true },
+  {
+    code: "wialon",
+    label: "Виалон (Wialon)",
+    supported: true,
+    defaultBaseUrl: "https://hst-api.wialon.com",
+    defaultAuthType: "login_password",
+    authTypes: ["login_password", "api_token"],
+    defaultConnectionName: "Wialon основной"
+  },
   { code: "autograph", label: "Автограф (AutoGraph)", supported: false },
   { code: "omnicomm", label: "Омникомм (Omnicomm)", supported: false },
   { code: "gelios", label: "Гелиос (Gelios)", supported: false },
@@ -33,6 +41,18 @@ export const roleCatalog = {
     label: "Руководитель",
     description: "Полный доступ к компании, сотрудникам, настройкам и отчетам."
   },
+  executive: {
+    label: "Executive",
+    description: "Управленческая панель с отчетами, маржой, SLA и исключениями без администрирования платформы."
+  },
+  director: {
+    label: "Директор",
+    description: "Контроль бизнеса, финансовых показателей, исполнения и загрузки ресурсов без настроек платформы."
+  },
+  executive_director: {
+    label: "Executive / Director",
+    description: "Управленческий workspace для маржи, дебиторки, SLA, парка и проблемных очередей."
+  },
   senior_logistician: {
     label: "Старший логист",
     description: "Операционный контроль, планирование, заявки, транспорт и просмотр сотрудников."
@@ -48,6 +68,22 @@ export const roleCatalog = {
   accountant: {
     label: "Бухгалтер",
     description: "Финансы, документы, счета, оплаты и отчетность."
+  },
+  accounting_assistant: {
+    label: "Помощник бухгалтера",
+    description: "Первичная подготовка документов и сверка финансовых строк без финального закрытия."
+  },
+  finance_assistant: {
+    label: "Финансовый ассистент",
+    description: "Первичная бухгалтерия, проверка счетов и подготовка выгрузок в режиме ограниченных действий."
+  },
+  mechanic: {
+    label: "Механик",
+    description: "Готовность транспорта, сервисные работы, осмотры, ремонты и выпуск."
+  },
+  fleet_mechanic: {
+    label: "Механик автопарка",
+    description: "Рабочий контур автопарка, readiness, сервисные документы и технические блокировки."
   },
   driver: {
     label: "Водитель",
@@ -120,6 +156,7 @@ export const displayLabels = {
   maintenance: "Плановое ТО",
   manual: "Вручную",
   manual_release: "Ручное решение",
+  mechanic: "Механик",
   missing_data: "Нет данных",
   missing_coordinates: "Нет координат",
   mobile: "Мобильное",
@@ -130,6 +167,12 @@ export const displayLabels = {
   open: "Открыто",
   order: "Заявка",
   organization_admin: "Руководитель",
+  executive: "Executive",
+  director: "Директор",
+  executive_director: "Executive / Director",
+  accounting_assistant: "Помощник бухгалтера",
+  finance_assistant: "Финансовый ассистент",
+  fleet_mechanic: "Механик автопарка",
   optional: "Необязательно",
   overdue: "Просрочено",
   overdue_point: "Просрочена точка",
@@ -154,7 +197,7 @@ export const displayLabels = {
   resolved: "Решено",
   route_deviation: "Отклонение от маршрута",
   safety: "Безопасность",
-  school: "Школьный",
+  school: "Базовый",
   senior_logistician: "Старший логист",
   searching_transport: "Поиск транспорта",
   selected: "Выбрано",
@@ -172,8 +215,9 @@ export const displayLabels = {
   suppressed_quiet_hours: "Тихие часы",
   tracking: "Мониторинг",
   titles_prepared: "Титулы готовы",
-  trial: "Пробный период",
-  trialing: "Пробный период",
+  standard: "Рабочий режим",
+  trial: "Активно",
+  trialing: "Активно",
   truck: "Тягач",
   unknown: "Неизвестно",
   logistician: "Логист",
@@ -221,7 +265,7 @@ export function createRegistryConfigs({ escapeHtml, compactText, renderStatusBad
       editable: true,
       fields: [
         { key: "plateNumber", label: "Госномер", required: true },
-        { key: "trailerType", label: "Тип прицепа" },
+        { key: "trailerType", label: "Тип прицепа", suggestionSource: "trailerTypes" },
         { key: "capacityKg", label: "Грузоподъемность, кг", type: "number" },
         { key: "volumeM3", label: "Объем, м3", type: "number" }
       ],

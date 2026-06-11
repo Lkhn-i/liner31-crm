@@ -222,30 +222,30 @@ export type CreateBillingWriteOffInput = {
 };
 
 export const moduleDefinitions: AdminModuleDefinition[] = [
-  { key: "start", label: "CR Start", description: "Trial onboarding and first-day workflow", minimumEdition: "school" },
-  { key: "orders", label: "Orders", description: "Order lifecycle and assignments", minimumEdition: "school" },
-  { key: "routing", label: "Routing", description: "Geocode, routes and templates", minimumEdition: "school" },
-  { key: "tracking", label: "Tracking", description: "Telemetry ingest and diagnostics", minimumEdition: "school" },
-  { key: "execution", label: "Execution Control", description: "ETA, incidents and geofence events", minimumEdition: "school" },
-  { key: "planning", label: "Planning", description: "Board, availability and recommendations", minimumEdition: "school" },
-  { key: "fms", label: "FMS / Exploitation", description: "Maintenance, service works, handovers and readiness", minimumEdition: "school" },
-  { key: "loads", label: "Loads & Forwarding", description: "Marketplace orders, auctions and hired transport selection", minimumEdition: "school" },
-  { key: "communications", label: "Communications", description: "Inbox, tasks and chat threads", minimumEdition: "school" },
-  { key: "mobile_driver", label: "Mobile Driver", description: "Driver mobile workflow", minimumEdition: "school" },
-  { key: "documents", label: "Documents", description: "Templates, EDO, ETRN and originals", minimumEdition: "school" },
-  { key: "finance", label: "Finance", description: "Prices, invoices, payments and receivables", minimumEdition: "school" },
-  { key: "reports", label: "Reports", description: "Management analytics and exports", minimumEdition: "school" },
+  { key: "start", label: "Быстрый старт", description: "Первичная настройка компании и первая заявка", minimumEdition: "school" },
+  { key: "orders", label: "Заявки", description: "Жизненный цикл рейсов и назначения транспорта", minimumEdition: "school" },
+  { key: "routing", label: "Маршруты", description: "Адреса, маршруты и маршрутные шаблоны", minimumEdition: "school" },
+  { key: "tracking", label: "Мониторинг", description: "Координаты машин и диагностика подключений", minimumEdition: "school" },
+  { key: "execution", label: "Контроль рейсов", description: "ETA, инциденты и события по маршруту", minimumEdition: "school" },
+  { key: "planning", label: "Планирование", description: "Доска доступности и рекомендации по технике", minimumEdition: "school" },
+  { key: "fms", label: "Эксплуатация", description: "ТО, сервисные работы, передачи смен и готовность техники", minimumEdition: "school" },
+  { key: "loads", label: "Загрузки", description: "Внешние заявки, аукционы и подбор наемного транспорта", minimumEdition: "school" },
+  { key: "communications", label: "Чаты и уведомления", description: "Входящие, задачи и переписка по заявкам", minimumEdition: "school" },
+  { key: "mobile_driver", label: "Кабинет водителя", description: "Мобильный рабочий путь водителя", minimumEdition: "school" },
+  { key: "documents", label: "Документы", description: "Шаблоны, ЭДО, ЭТрН и оригиналы", minimumEdition: "school" },
+  { key: "finance", label: "Финансы", description: "Ставки, счета, оплаты и дебиторка по рейсам", minimumEdition: "school" },
+  { key: "reports", label: "Отчеты", description: "Управленческая аналитика и выгрузки", minimumEdition: "school" },
   {
     key: "integrations",
-    label: "Integrations",
-    description: "Sync systems and external mappings",
+    label: "Интеграции",
+    description: "Обмен с внешними системами и сопоставление данных",
     minimumEdition: "pro",
     earlyAccessFlagKey: "admin.early_access.integrations"
   },
   {
     key: "fuel",
-    label: "Fuel",
-    description: "Fuel cards, plans and refuels",
+    label: "Топливо",
+    description: "Топливные карты, планы и заправки",
     minimumEdition: "growth",
     earlyAccessFlagKey: "admin.early_access.fuel"
   }

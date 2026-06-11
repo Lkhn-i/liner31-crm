@@ -61,6 +61,22 @@ export class WialonMonitoringAdapter implements IndustrialMonitoringAdapter {
 
   async testConnection(input: { connection: MonitoringProviderConnection }): Promise<ProviderConnectionTestResult> {
     const checkedAt = new Date().toISOString();
+    if (input.connection.authType === "api_token") {
+      if (!input.connection.credentialsRef) {
+        return {
+          ok: false,
+          status: "error",
+          message: "Wialon connection requires an API token",
+          checkedAt
+        };
+      }
+      return {
+        ok: true,
+        status: "active",
+        message: "Wialon API token accepted by sandbox adapter",
+        checkedAt
+      };
+    }
     if (!input.connection.username || !input.connection.credentialsRef) {
       return {
         ok: false,
@@ -165,6 +181,10 @@ export class WialonMonitoringAdapter implements IndustrialMonitoringAdapter {
 
   private assertReady(connection: MonitoringProviderConnection) {
     if (connection.status === "disabled") throw new Error("Provider connection is disabled");
+    if (connection.authType === "api_token") {
+      if (!connection.credentialsRef) throw new Error("Provider connection has no API token credentials");
+      return;
+    }
     if (!connection.username || !connection.credentialsRef) {
       throw new Error("Provider connection has no login/password credentials");
     }

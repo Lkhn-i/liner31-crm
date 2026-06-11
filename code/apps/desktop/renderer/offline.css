@@ -12,6 +12,10 @@
   align-items: center;
 }
 
+.offline-brand-row {
+  margin-bottom: 0;
+}
+
 .offline-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

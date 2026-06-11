@@ -1,6 +1,9 @@
-import type { CorePermission, RoleCode } from "../../../../packages/shared/src/contracts.ts";
+import type { CorePermission, PermissionBlock, RoleCode } from "../../../../packages/shared/src/contracts.ts";
 import {
   corePermissions,
+  fixedRoleLabels,
+  isFixedRoleCode,
+  permissionBlockCatalog,
   roleCodes
 } from "../../../../packages/shared/src/contracts.ts";
 import { recordSecurityEvent } from "../telemetry.ts";
@@ -25,6 +28,7 @@ import type {
   Actor,
   AuditLog,
   CreateOrganizationInput,
+  CreateRoleInput,
   CreateUserInput,
   FeatureFlag,
   FileRecord,
@@ -38,6 +42,7 @@ import type {
   PublicSession,
   Role,
   SessionRecord,
+  UpdateRoleInput,
   User
 } from "./types.ts";
 
@@ -137,16 +142,7 @@ export class CoreStore {
     this.organizations.set(secondOrg.id, secondOrg);
 
     for (const organization of [demoOrg, secondOrg]) {
-      for (const roleCode of roleCodes) {
-        const role: Role = {
-          id: `${organization.id}_${roleCode}`,
-          organizationId: organization.id,
-          code: roleCode,
-          name: roleCode.replaceAll("_", " "),
-          permissions: rolePermissions[roleCode] ?? []
-        };
-        this.roles.set(role.id, role);
-      }
+      this.ensureFixedRoles(organization.id, at);
       this.seedFlags(organization.id);
     }
 
@@ -216,7 +212,7 @@ export class CoreStore {
     if (!organization || organization.status !== "active") return null;
 
     const issued = this.createSession(user, { ...options, clientType: options.clientType ?? "web" });
-    const permissions = mergeRolePermissions(user.roleCodes);
+    const permissions = this.resolveUserPermissions(user);
     this.addAuditLog(user.organizationId, user.id, "auth.login", "session", issued.session.id, {
       clientType: issued.session.clientType,
       clientFamily: clientFamilyForSessionClient(issued.session.clientType),
@@ -236,7 +232,7 @@ export class CoreStore {
     if (!organization || organization.status !== "active") return null;
 
     const issued = this.createSession(user, options);
-    const permissions = mergeRolePermissions(user.roleCodes);
+    const permissions = this.resolveUserPermissions(user);
     this.addAuditLog(user.organizationId, user.id, "auth.login", "session", issued.session.id, {
       clientType: issued.session.clientType,
       clientFamily: clientFamilyForSessionClient(issued.session.clientType),
@@ -282,7 +278,7 @@ export class CoreStore {
       expiresAt: issued.session.expiresAt,
       refreshExpiresAt: issued.session.refreshExpiresAt
     });
-    return this.buildLoginResult(user, organization, mergeRolePermissions(user.roleCodes), issued);
+    return this.buildLoginResult(user, organization, this.resolveUserPermissions(user), issued);
   }
 
   logout(accessToken: string, actor: Actor) {
@@ -330,15 +326,7 @@ export class CoreStore {
     };
 
     this.organizations.set(organization.id, organization);
-    for (const roleCode of roleCodes) {
-      this.roles.set(`${organization.id}_${roleCode}`, {
-        id: `${organization.id}_${roleCode}`,
-        organizationId: organization.id,
-        code: roleCode,
-        name: roleCode.replaceAll("_", " "),
-        permissions: rolePermissions[roleCode] ?? []
-      });
-    }
+    this.ensureFixedRoles(organization.id, at);
     this.seedFlags(organization.id);
     this.users.set(user.id, user);
     this.persist();
@@ -349,7 +337,7 @@ export class CoreStore {
     });
 
     const issued = this.createSession(user);
-    return this.buildLoginResult(user, organization, mergeRolePermissions(user.roleCodes), issued);
+    return this.buildLoginResult(user, organization, this.resolveUserPermissions(user), issued);
   }
 
   createSession(user: User, options: SessionOptions = {}): IssuedSession {
@@ -394,7 +382,7 @@ export class CoreStore {
     return {
       organization,
       user: stripPassword(user),
-      permissions: mergeRolePermissions(user.roleCodes),
+      permissions: this.resolveUserPermissions(user),
       session
     };
   }
@@ -408,7 +396,7 @@ export class CoreStore {
     return {
       organization,
       user: stripPassword(user),
-      permissions: mergeRolePermissions(user.roleCodes),
+      permissions: this.resolveUserPermissions(user),
       session: {
         id: `system-${user.id}`,
         accessTokenHash: hashToken(`system-access-${user.id}`),
@@ -430,7 +418,7 @@ export class CoreStore {
   }
 
   createUser(actor: Actor, input: CreateUserInput): PublicUser {
-    this.assertRoleCodes(input.roleCodes);
+    this.assertRoleCodes(input.roleCodes, actor.organization.id);
     const at = nowIso();
     const user: User = {
       id: createId("usr"),
@@ -457,7 +445,7 @@ export class CoreStore {
   updateUser(actor: Actor, userId: string, patch: Partial<Pick<User, "fullName" | "phone" | "roleCodes">>): PublicUser | null {
     const user = this.users.get(userId);
     if (!user || user.organizationId !== actor.organization.id) return null;
-    if (patch.roleCodes) this.assertRoleCodes(patch.roleCodes);
+    if (patch.roleCodes) this.assertRoleCodes(patch.roleCodes, actor.organization.id);
     if (patch.fullName !== undefined) user.fullName = patch.fullName;
     if (patch.phone !== undefined) user.phone = patch.phone;
     if (patch.roleCodes !== undefined) user.roleCodes = patch.roleCodes;
@@ -669,11 +657,69 @@ export class CoreStore {
   }
 
   listRoles(actor: Actor): Role[] {
-    return [...this.roles.values()].filter((role) => role.organizationId === actor.organization.id);
+    this.ensureFixedRoles(actor.organization.id);
+    return this.listOrganizationRoles(actor.organization.id);
   }
 
   listPermissions(): CorePermission[] {
     return [...corePermissions];
+  }
+
+  listPermissionBlocks(): PermissionBlock[] {
+    return structuredClone(permissionBlockCatalog);
+  }
+
+  createRole(actor: Actor, input: CreateRoleInput): Role {
+    const name = normalizeRequiredString(input.name, "name");
+    const at = nowIso();
+    const role: Role = {
+      id: createId("role"),
+      organizationId: actor.organization.id,
+      code: `custom_${createId("code").replace(/^code_/, "")}`,
+      name,
+      description: normalizeOptionalString(input.description),
+      kind: "custom",
+      status: "active",
+      permissions: this.normalizeRolePermissions(actor, input.permissions),
+      createdAt: at,
+      updatedAt: at
+    };
+    this.roles.set(role.id, role);
+    this.persist();
+    this.addAuditLog(actor.organization.id, actor.user.id, "role.created", "role", role.id, {
+      code: role.code,
+      name: role.name,
+      permissions: role.permissions
+    });
+    return structuredClone(role);
+  }
+
+  updateRole(actor: Actor, roleCode: RoleCode, patch: UpdateRoleInput): Role | null {
+    const role = this.findOrganizationRole(actor.organization.id, roleCode);
+    if (!role) return null;
+    if (role.kind !== "custom") {
+      throw new Error("Fixed roles cannot be edited");
+    }
+
+    if (patch.status === "archived" && role.status !== "archived" && this.isRoleAssigned(actor.organization.id, role.code)) {
+      throw new Error("Role is assigned to users or pending invitations");
+    }
+    if (patch.status !== undefined && patch.status !== "active" && patch.status !== "archived") {
+      throw new Error("status must be active or archived");
+    }
+    if (patch.name !== undefined) role.name = normalizeRequiredString(patch.name, "name");
+    if (patch.description !== undefined) role.description = normalizeOptionalString(patch.description);
+    if (patch.permissions !== undefined) role.permissions = this.normalizeRolePermissions(actor, patch.permissions);
+    if (patch.status !== undefined) role.status = patch.status;
+    role.updatedAt = nowIso();
+    this.persist();
+    this.addAuditLog(actor.organization.id, actor.user.id, "role.updated", "role", role.id, {
+      code: role.code,
+      name: role.name,
+      status: role.status,
+      permissions: role.permissions
+    });
+    return structuredClone(role);
   }
 
   listAuditLogs(actor: Actor): AuditLog[] {
@@ -695,7 +741,7 @@ export class CoreStore {
   }
 
   createInvitation(actor: Actor, email: string, invitedRoleCodes: RoleCode[]): Invitation {
-    this.assertRoleCodes(invitedRoleCodes);
+    this.assertRoleCodes(invitedRoleCodes, actor.organization.id);
     const token = createToken("inv");
     const invitation: InvitationRecord = {
       id: createId("inv"),
@@ -891,10 +937,94 @@ export class CoreStore {
     return flag;
   }
 
-  assertRoleCodes(codes: RoleCode[]) {
+  assertRoleCodes(codes: RoleCode[], organizationId?: string) {
+    if (codes.length === 0) throw new Error("At least one role code is required");
     for (const code of codes) {
-      if (!roleCodes.includes(code)) throw new Error(`Unknown role code: ${code}`);
+      if (!normalizeOptionalString(code)) throw new Error("Role code is required");
+      if (organizationId) {
+        const role = this.findOrganizationRole(organizationId, code);
+        if (role?.status === "active") continue;
+        if (isFixedRoleCode(code)) continue;
+        throw new Error(`Unknown role code: ${code}`);
+      }
+      if (!isFixedRoleCode(code)) throw new Error(`Unknown role code: ${code}`);
     }
+  }
+
+  private ensureFixedRoles(organizationId: string, at = nowIso()) {
+    for (const roleCode of roleCodes) {
+      const existing = this.findOrganizationRole(organizationId, roleCode);
+      if (existing) {
+        existing.kind = existing.kind ?? "fixed";
+        existing.status = existing.status ?? "active";
+        existing.name = fixedRoleLabels[roleCode] ?? existing.name;
+        existing.description = existing.description ?? getFixedRoleDescription(roleCode);
+        existing.permissions = rolePermissions[roleCode] ?? existing.permissions ?? [];
+        existing.createdAt = existing.createdAt ?? at;
+        existing.updatedAt = existing.updatedAt ?? at;
+        continue;
+      }
+      const role: Role = {
+        id: `${organizationId}_${roleCode}`,
+        organizationId,
+        code: roleCode,
+        name: fixedRoleLabels[roleCode],
+        description: getFixedRoleDescription(roleCode),
+        kind: "fixed",
+        status: "active",
+        permissions: rolePermissions[roleCode] ?? [],
+        createdAt: at,
+        updatedAt: at
+      };
+      this.roles.set(role.id, role);
+    }
+  }
+
+  private listOrganizationRoles(organizationId: string): Role[] {
+    return [...this.roles.values()]
+      .filter((role) => role.organizationId === organizationId)
+      .sort((left, right) => {
+        const leftFixedIndex = roleCodes.indexOf(left.code as never);
+        const rightFixedIndex = roleCodes.indexOf(right.code as never);
+        const leftRank = leftFixedIndex >= 0 ? leftFixedIndex : roleCodes.length;
+        const rightRank = rightFixedIndex >= 0 ? rightFixedIndex : roleCodes.length;
+        if (leftRank !== rightRank) return leftRank - rightRank;
+        return left.name.localeCompare(right.name, "ru");
+      })
+      .map((role) => structuredClone(role));
+  }
+
+  private findOrganizationRole(organizationId: string, code: RoleCode): Role | undefined {
+    return [...this.roles.values()].find((role) => role.organizationId === organizationId && role.code === code);
+  }
+
+  private resolveUserPermissions(user: User): CorePermission[] {
+    return mergeRolePermissions(user.roleCodes, this.listOrganizationRoles(user.organizationId));
+  }
+
+  private normalizeRolePermissions(actor: Actor, permissions: CorePermission[]): CorePermission[] {
+    if (!Array.isArray(permissions)) throw new Error("permissions must be an array");
+    const knownPermissions = new Set<CorePermission>(corePermissions);
+    const actorPermissions = new Set(actor.permissions);
+    const canGrantAny = actor.user.roleCodes.includes("system_admin");
+    const normalized = [...new Set(permissions)].sort();
+    for (const permission of normalized) {
+      if (!knownPermissions.has(permission)) throw new Error(`Unknown permission: ${permission}`);
+      if (!canGrantAny && !actorPermissions.has(permission)) {
+        throw new Error(`Cannot grant permission: ${permission}`);
+      }
+    }
+    return normalized;
+  }
+
+  private isRoleAssigned(organizationId: string, roleCode: RoleCode) {
+    const assignedToUser = [...this.users.values()].some((user) =>
+      user.organizationId === organizationId && user.status === "active" && user.roleCodes.includes(roleCode)
+    );
+    if (assignedToUser) return true;
+    return [...this.invitations.values()].some((invitation) =>
+      invitation.organizationId === organizationId && invitation.status === "pending" && invitation.roleCodes.includes(roleCode)
+    );
   }
 
   private loadSnapshot(snapshot: CoreStoreSnapshot) {
@@ -904,6 +1034,9 @@ export class CoreStore {
     }));
     this.users = new Map(snapshot.users.map((item) => [item.id, item]));
     this.roles = new Map(snapshot.roles.map((item) => [item.id, item]));
+    for (const organization of this.organizations.values()) {
+      this.ensureFixedRoles(organization.id);
+    }
     this.sessions = new Map();
     this.accessTokenIndex = new Map();
     this.refreshTokenIndex = new Map();
@@ -1086,6 +1219,21 @@ export function isDocumentManagedFileEntity(entityType?: string) {
   ].includes(normalized);
 }
 
+function getFixedRoleDescription(roleCode: (typeof roleCodes)[number]) {
+  const descriptions: Record<(typeof roleCodes)[number], string> = {
+    system_admin: "Полный технический доступ ко всем организациям и системным настройкам.",
+    organization_admin: "Управляет компанией, сотрудниками, должностями и всеми рабочими блоками.",
+    logistician: "Ведёт заявки, маршруты, исполнение, документы и коммуникации по перевозкам.",
+    senior_logistician: "Контролирует логистов и рабочие процессы перевозок с расширенным просмотром команды.",
+    driver: "Работает с назначенными перевозками, статусами, документами и мобильным приложением.",
+    accountant: "Ведёт финансы, документы, платежи, расходы, цены и отчётность.",
+    manager: "Просматривает операционные показатели, финансы, отчёты и создаёт базовых сотрудников.",
+    integration_user: "Служебная роль для обмена данными через интеграции.",
+    support: "Служебная роль поддержки для диагностики и просмотра системных данных."
+  };
+  return descriptions[roleCode];
+}
+
 function sanitizeFilename(value: string) {
   const normalized = value
     .replaceAll("\\", "/")
@@ -1118,9 +1266,17 @@ function normalizeOrganizationRecord(
   };
 }
 
-function normalizeOptionalString(value?: string) {
+function normalizeOptionalString(value: unknown) {
+  if (typeof value !== "string") return undefined;
   const normalized = value?.trim();
   return normalized ? normalized : undefined;
+}
+
+function normalizeRequiredString(value: unknown, fieldName: string) {
+  if (typeof value !== "string") throw new Error(`${fieldName} is required`);
+  const normalized = value.trim();
+  if (!normalized) throw new Error(`${fieldName} is required`);
+  return normalized;
 }
 
 function resolveDemoSeedPolicy(env: NodeJS.ProcessEnv): DemoSeedPolicy {

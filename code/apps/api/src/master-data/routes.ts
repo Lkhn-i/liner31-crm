@@ -115,6 +115,76 @@ export async function routeMasterData(request: IncomingMessage, response: Server
     return true;
   }
 
+  const counterpartyHistoryMatch = url.pathname.match(/^\/api\/v1\/master-data\/counterparties\/([^/]+)\/history$/);
+  if (counterpartyHistoryMatch) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response);
+      return true;
+    }
+    const actor = requireActor(request, response, "master_data.read");
+    if (!actor) return true;
+    try {
+      sendJson(response, 200, { data: masterDataStore.listCounterpartyHistory(actor, counterpartyHistoryMatch[1]) });
+    } catch (error) {
+      badRequest(response, error instanceof Error ? error.message : String(error));
+    }
+    return true;
+  }
+
+  const carrierBlockMatch = url.pathname.match(/^\/api\/v1\/master-data\/counterparties\/([^/]+)\/carrier-block$/);
+  if (carrierBlockMatch) {
+    if (request.method !== "POST") {
+      methodNotAllowed(response);
+      return true;
+    }
+    const actor = requireActor(request, response, "master_data.manage");
+    if (!actor) return true;
+    const body = await readBodyOr400<{ code?: any; comment?: string }>(request, response);
+    if (!body) return true;
+    try {
+      sendJson(response, 200, masterDataStore.blockCarrier(actor, carrierBlockMatch[1], body));
+    } catch (error) {
+      badRequest(response, error instanceof Error ? error.message : String(error));
+    }
+    return true;
+  }
+
+  const carrierUnblockMatch = url.pathname.match(/^\/api\/v1\/master-data\/counterparties\/([^/]+)\/carrier-unblock$/);
+  if (carrierUnblockMatch) {
+    if (request.method !== "POST") {
+      methodNotAllowed(response);
+      return true;
+    }
+    const actor = requireActor(request, response, "master_data.manage");
+    if (!actor) return true;
+    const body = await readBodyOr400<{ reasonId?: string; comment?: string }>(request, response);
+    if (!body) return true;
+    try {
+      sendJson(response, 200, masterDataStore.unblockCarrier(actor, carrierUnblockMatch[1], body));
+    } catch (error) {
+      badRequest(response, error instanceof Error ? error.message : String(error));
+    }
+    return true;
+  }
+
+  const carrierCorrectionRuleMatch = url.pathname.match(/^\/api\/v1\/master-data\/counterparties\/([^/]+)\/correction-rules$/);
+  if (carrierCorrectionRuleMatch) {
+    if (request.method !== "POST") {
+      methodNotAllowed(response);
+      return true;
+    }
+    const actor = requireActor(request, response, "master_data.manage");
+    if (!actor) return true;
+    const body = await readBodyOr400<Record<string, unknown>>(request, response);
+    if (!body) return true;
+    try {
+      sendJson(response, 201, masterDataStore.addCarrierCorrectionRule(actor, carrierCorrectionRuleMatch[1], body as any));
+    } catch (error) {
+      badRequest(response, error instanceof Error ? error.message : String(error));
+    }
+    return true;
+  }
+
   const entityMatch = url.pathname.match(/^\/api\/v1\/master-data\/([^/]+)$/);
   if (entityMatch) {
     const entity = entityMatch[1] as MasterEntityName;
@@ -192,4 +262,3 @@ function updateEntity(actor: any, entity: MasterEntityName, id: string, body: Re
   if (entity === "counterparties") return masterDataStore.updateCounterparty(actor, id, body as any);
   return null;
 }
-

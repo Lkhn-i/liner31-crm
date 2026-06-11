@@ -33,8 +33,8 @@ export type PublicApiContract = {
   routes: PublicApiRoute[];
 };
 
-export const PUBLIC_API_CONTRACT_VERSION = "2026-05-15.public-api.v3";
-export const API_STAGE = "stage_32_public_api_contract";
+export const PUBLIC_API_CONTRACT_VERSION = "2026-06-11.public-api.v9";
+export const API_STAGE = "stage_36_fns_registry_desktop_packaging";
 
 export const PUBLIC_API_ROUTES: PublicApiRoute[] = [
   {
@@ -107,7 +107,7 @@ export const PUBLIC_API_ROUTES: PublicApiRoute[] = [
     auth: "public",
     clients: ["web", "desktop"],
     stability: "stable",
-    description: "Deterministic local company suggestions for signup without external registry keys."
+    description: "Company suggestions for signup through a server-side provider chain: in-memory cache, optional official FNS EGRUL/EGRIP lookup, DaData when configured, otherwise local catalog fallback. Response may include provider metadata."
   },
   {
     id: "me.read",
@@ -152,7 +152,7 @@ export const PUBLIC_API_ROUTES: PublicApiRoute[] = [
     auth: "public",
     clients: ["web", "desktop"],
     stability: "stable",
-    description: "Create organization and initial admin account."
+    description: "Create organization and initial admin account. Legal/company requisites must be present and valid: INN, OGRN or OGRNIP, legal name, legal address, and KPP for legal entities."
   },
   {
     id: "organizations.current",
@@ -185,6 +185,56 @@ export const PUBLIC_API_ROUTES: PublicApiRoute[] = [
     description: "Create user in actor organization."
   },
   {
+    id: "users.update",
+    method: "PATCH",
+    path: "/api/v1/users/{userId}",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "users.update",
+    description: "Update user profile fields and role assignments with server-side assignability checks."
+  },
+  {
+    id: "roles.list",
+    method: "GET",
+    path: "/api/v1/roles",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "users.read",
+    description: "List fixed and custom organization positions with persisted permission sets."
+  },
+  {
+    id: "roles.create",
+    method: "POST",
+    path: "/api/v1/roles",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "roles.manage",
+    description: "Create a custom organization position and assign permissions from the server catalog."
+  },
+  {
+    id: "roles.update",
+    method: "PATCH",
+    path: "/api/v1/roles/{roleCode}",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "roles.manage",
+    description: "Update a custom position name, description, status or permissions. Fixed roles are read-only."
+  },
+  {
+    id: "permissions.list",
+    method: "GET",
+    path: "/api/v1/permissions",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "users.read",
+    description: "List core permissions and grouped permission blocks used by role management UI."
+  },
+  {
     id: "master-data.entity",
     method: "GET",
     path: "/api/v1/master-data/{entity}",
@@ -201,6 +251,136 @@ export const PUBLIC_API_ROUTES: PublicApiRoute[] = [
     clients: ["web", "desktop"],
     stability: "stable",
     description: "Create a master-data entity through API validation."
+  },
+  {
+    id: "master-data.counterparty-history",
+    method: "GET",
+    path: "/api/v1/master-data/counterparties/{counterpartyId}/history",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "master_data.read",
+    description: "Read immutable counterparty card change history."
+  },
+  {
+    id: "master-data.carrier-block",
+    method: "POST",
+    path: "/api/v1/master-data/counterparties/{counterpartyId}/carrier-block",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "master_data.manage",
+    description: "Block a carrier card with an explicit reason."
+  },
+  {
+    id: "master-data.carrier-unblock",
+    method: "POST",
+    path: "/api/v1/master-data/counterparties/{counterpartyId}/carrier-unblock",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "master_data.manage",
+    description: "Resolve active carrier block reasons and return the card to active status when no active reasons remain."
+  },
+  {
+    id: "master-data.carrier-correction-rule",
+    method: "POST",
+    path: "/api/v1/master-data/counterparties/{counterpartyId}/correction-rules",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "master_data.manage",
+    description: "Record how an incorrectly created carrier card should be corrected."
+  },
+  {
+    id: "carriers.profile",
+    method: "GET",
+    path: "/api/v1/carriers/{counterpartyId}/profile",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "master_data.read",
+    description: "Read the carrier card aggregate across loads, TMS orders, documents, payments, incidents and quality."
+  },
+  {
+    id: "carriers.quality-recalculate",
+    method: "POST",
+    path: "/api/v1/carriers/{counterpartyId}/quality/recalculate",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "master_data.manage",
+    description: "Recalculate and persist the carrier quality score snapshot."
+  },
+  {
+    id: "commercial.workspace",
+    method: "GET",
+    path: "/api/v1/commercial-office/workspace",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.read",
+    description: "Read manager commercial workspace: CRM cards, pre-orders, interactions, claims, problem trips and commercial report summaries."
+  },
+  {
+    id: "commercial.cards",
+    method: "POST",
+    path: "/api/v1/commercial-office/cards",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.manage",
+    description: "Create or update a CRM commercial card linked to a canonical counterparty."
+  },
+  {
+    id: "commercial.client-requests",
+    method: "POST",
+    path: "/api/v1/commercial-office/client-requests",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.manage",
+    description: "Create a pre-order client request before a full TMS order exists."
+  },
+  {
+    id: "commercial.client-request-convert",
+    method: "POST",
+    path: "/api/v1/commercial-office/client-requests/{requestId}/convert",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.manage",
+    description: "Convert a qualified client request into a TMS order through a scoped manager workflow."
+  },
+  {
+    id: "commercial.interactions",
+    method: "POST",
+    path: "/api/v1/commercial-office/interactions",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.manage",
+    description: "Record interaction history for client, cargo owner, carrier, partner, pre-order, load order or TMS order."
+  },
+  {
+    id: "commercial.claims",
+    method: "POST",
+    path: "/api/v1/commercial-office/claims",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.manage",
+    description: "Create commercial claims or complaints linked to CRM parties, carriers, loads or trips."
+  },
+  {
+    id: "commercial.reports",
+    method: "GET",
+    path: "/api/v1/commercial-office/reports/{groupBy}",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "candidate",
+    permission: "crm.reports",
+    description: "Commercial reports grouped by client, direction, carrier, manager or margin."
   },
   {
     id: "orders.collection",
@@ -280,6 +460,16 @@ export const PUBLIC_API_ROUTES: PublicApiRoute[] = [
     stability: "stable",
     permission: "tracking.read",
     description: "Read tracking devices and bindings."
+  },
+  {
+    id: "tracking.fleet-locations",
+    method: "GET",
+    path: "/api/v1/tracking/fleet-locations",
+    auth: "bearer",
+    clients: ["web", "desktop"],
+    stability: "stable",
+    permission: "tracking.read",
+    description: "Read vehicle map locations, tracking source status, current order, destination, ETA and key sensors."
   },
   {
     id: "tracking.mobile-ingest",
@@ -504,6 +694,7 @@ export function buildPublicApiContract(input: {
       "Role and permission enforcement is authoritative only in API handlers.",
       "Client-side permission checks are UX hints and must not replace API authorization.",
       "Browser, mobile and desktop renderer localStorage/sessionStorage must not store bearer or refresh tokens.",
+      "External registry tokens and company lookup providers are server-side only; clients never call DaData directly.",
       "Document bytes are attached and read through API storage adapters.",
       "Background jobs run in apps/worker or API-side queues, never inside desktop clients."
     ],

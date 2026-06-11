@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { API_STAGE, PUBLIC_API_CONTRACT_VERSION, buildPublicApiContract } from "../../../packages/shared/src/api-contract.ts";
 import { routeAdminPlatform } from "./admin-platform/routes.ts";
+import { routeCarriers } from "./carriers/routes.ts";
 import { buildHealthPayload, buildMetricsPayload, buildReadinessPayload } from "./health.ts";
 import { notFound, sendJson, sendText } from "./http.ts";
 import { routeCommunications } from "./communications/routes.ts";
+import { routeCommercialOffice } from "./commercial-office/routes.ts";
 import type { ApiConfig } from "./config.ts";
 import { routeCore } from "./core/routes.ts";
 import { routeDocuments } from "./documents/routes.ts";
@@ -108,6 +110,10 @@ export async function routeRequest(config: ApiConfig, request: IncomingMessage, 
     return;
   }
 
+  if (await routeCommercialOffice(request, response, url)) {
+    return;
+  }
+
   if (await routeAdminPlatform(request, response, url)) {
     return;
   }
@@ -117,6 +123,10 @@ export async function routeRequest(config: ApiConfig, request: IncomingMessage, 
   }
 
   if (await routeMasterData(request, response, url)) {
+    return;
+  }
+
+  if (await routeCarriers(request, response, url)) {
     return;
   }
 

@@ -8,6 +8,7 @@ import {
 import type {
   Address,
   Counterparty,
+  CounterpartyChangeEvent,
   CounterpartyPoint,
   Coupling,
   Driver,
@@ -29,6 +30,7 @@ export type MasterDataStoreSnapshot = {
   transportColumns: TransportColumn[];
   couplings: Coupling[];
   counterparties: Counterparty[];
+  counterpartyChangeEvents: CounterpartyChangeEvent[];
   addresses: Address[];
   counterpartyPoints: CounterpartyPoint[];
   geofences: Geofence[];

@@ -55,7 +55,7 @@ test("desktop availability check validates health, API contract and web shell", 
     if (pathname === "/api/v1/client/contract") {
       return jsonResponse({
         contractVersion: "2026-05-14.stage-32",
-        stage: "stage_32_public_api_contract",
+        stage: "stage_36_fns_registry_desktop_packaging",
         routes: [{ id: "orders.list" }]
       });
     }

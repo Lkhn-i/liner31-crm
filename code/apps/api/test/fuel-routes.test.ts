@@ -89,7 +89,7 @@ test("fuel routes return stable validation and not-found errors", { concurrency:
 
   assert.equal(invalidJson.data.error.code, "BAD_REQUEST");
   assert.equal(nullJsonBody.data.error.code, "BAD_REQUEST");
-  assert.equal(nullJsonBody.data.error.message, "Request body must be a JSON object");
+  assert.equal(nullJsonBody.data.error.message, "Запрос должен быть передан в корректном формате.");
   assert.equal(invalidCard.data.error.code, "FUEL_CARD_NUMBER_REQUIRED");
   assert.equal(invalidPolicy.data.error.code, "FUEL_POLICY_NAME_REQUIRED");
   assert.equal(missingOrderPlan.data.error.code, "FUEL_ORDER_NOT_FOUND");

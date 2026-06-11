@@ -25,6 +25,7 @@
 - `0019_cr_start_small_business.sql` - CR Start onboarding, quick-start profiles, tariff limits, saved addresses, one-click document jobs, finance panel snapshots and simple return-load recommendations.
 - `0020_fuel_management.sql` - fuel stations, price/discount snapshots, fuel cards and limits, fuel policy, route fueling plans/rebuilds, actual refuels, sensor reconciliation, proximity alerts and plan-fact reports.
 - `0021_runtime_snapshots.sql` - PostgreSQL-backed runtime snapshots for core, master-data, TMS, cross-domain runtime state and report jobs while normalized repositories are introduced gradually.
+- `0022_carrier_profiles.sql` - canonical counterparty/carrier identity hardening: `carrier_profile`, active dedup guards by natural/external keys, TMS `orders.carrier_counterparty_id` FK and `counterparty_change_events` history.
 
 ## Seeds
 

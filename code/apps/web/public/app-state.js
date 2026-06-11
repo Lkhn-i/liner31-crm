@@ -3,17 +3,17 @@ export function createEmptyStartState() {
     workspace: {
       id: "",
       organizationId: "",
-      planCode: "trial",
+      planCode: "standard",
       trialStartedAt: "",
       trialEndsAt: "",
-      status: "trialing",
+      status: "active",
       limits: {
-        orders: 3,
-        vehicles: 2,
-        documents: 5,
-        savedAddresses: 10,
-        integrationsEnabled: false,
-        advancedPlanningEnabled: false
+        orders: Number.MAX_SAFE_INTEGER,
+        vehicles: Number.MAX_SAFE_INTEGER,
+        documents: Number.MAX_SAFE_INTEGER,
+        savedAddresses: Number.MAX_SAFE_INTEGER,
+        integrationsEnabled: true,
+        advancedPlanningEnabled: true
       },
       usage: {
         orders: 0,
@@ -104,6 +104,74 @@ export function createEmptyIntegrationsState() {
       },
       alerts: [],
       latest: []
+    }
+  };
+}
+
+export function createEmptyCommercialOfficeState() {
+  return {
+    metrics: {
+      cards: 0,
+      activeClients: 0,
+      carriers: 0,
+      openRequests: 0,
+      convertedRequests: 0,
+      openClaims: 0,
+      problemTrips: 0,
+      marginAmount: 0,
+      marginPercent: 0
+    },
+    cards: [],
+    requests: [],
+    interactions: [],
+    claims: [],
+    problemTrips: [],
+    reports: {
+      byClient: emptyCommercialReport("client"),
+      byDirection: emptyCommercialReport("direction"),
+      byCarrier: emptyCommercialReport("carrier"),
+      byManager: emptyCommercialReport("manager"),
+      byMargin: emptyCommercialReport("margin")
+    }
+  };
+}
+
+export function normalizeCommercialOfficeState(value) {
+  const empty = createEmptyCommercialOfficeState();
+  return {
+    ...empty,
+    ...(value || {}),
+    metrics: {
+      ...empty.metrics,
+      ...(value?.metrics || {})
+    },
+    cards: value?.cards || [],
+    requests: value?.requests || [],
+    interactions: value?.interactions || [],
+    claims: value?.claims || [],
+    problemTrips: value?.problemTrips || [],
+    reports: {
+      ...empty.reports,
+      ...(value?.reports || {})
+    }
+  };
+}
+
+function emptyCommercialReport(groupBy) {
+  return {
+    type: "commercial",
+    groupBy,
+    generatedAt: "",
+    rows: [],
+    totals: {
+      requestsCount: 0,
+      convertedCount: 0,
+      ordersCount: 0,
+      revenueAmount: 0,
+      expectedCostAmount: 0,
+      marginAmount: 0,
+      marginPercent: 0,
+      openClaims: 0
     }
   };
 }

@@ -2,6 +2,7 @@ import type { CorePermission, RoleCode } from "../../../../packages/shared/src/c
 import type { MobileRoleBundle, SessionClientFamily, SessionClientType } from "./mobile-access.ts";
 
 export type EntityStatus = "active" | "disabled" | "archived";
+export type RoleKind = "fixed" | "custom";
 
 export type Organization = {
   id: string;
@@ -48,7 +49,12 @@ export type Role = {
   organizationId: string | null;
   code: RoleCode;
   name: string;
+  description?: string;
+  kind: RoleKind;
+  status: "active" | "archived";
   permissions: CorePermission[];
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type SessionRecord = {
@@ -164,6 +170,19 @@ export type CreateUserInput = {
   password: string;
   phone?: string;
   roleCodes: RoleCode[];
+};
+
+export type CreateRoleInput = {
+  name: string;
+  description?: string;
+  permissions: CorePermission[];
+};
+
+export type UpdateRoleInput = {
+  name?: string;
+  description?: string;
+  permissions?: CorePermission[];
+  status?: "active" | "archived";
 };
 
 export type CreateOrganizationInput = {

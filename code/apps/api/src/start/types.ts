@@ -4,7 +4,7 @@ import type { OrderDetails } from "../tms/types.ts";
 import type { OrderDocument } from "../documents/types.ts";
 import type { OrderFinanceSummary } from "../finance/types.ts";
 
-export type StartPlanCode = "trial" | "starter" | "growth";
+export type StartPlanCode = "standard" | "trial" | "starter" | "growth";
 
 export type StartPlanLimits = {
   orders: number;

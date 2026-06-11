@@ -1,12 +1,12 @@
 :root {
   color-scheme: light;
-  --bg: #f4f6f8;
+  --bg: #00002e;
   --surface: #ffffff;
-  --text: #18202a;
+  --text: #00002e;
   --muted: #657383;
   --line: #d9e0e7;
-  --accent: #176b63;
-  --accent-strong: #0f514b;
+  --accent: #fe2804;
+  --accent-strong: #d51f00;
   --danger: #b42318;
   --success: #027a48;
   --warning: #9a6700;
@@ -22,9 +22,7 @@ body {
   min-height: 100vh;
   margin: 0;
   color: var(--text);
-  background:
-    linear-gradient(120deg, rgba(23, 107, 99, 0.08), rgba(44, 91, 148, 0.06)),
-    var(--bg);
+  background: var(--bg);
 }
 
 .shell {
@@ -67,16 +65,19 @@ body {
   margin-bottom: 30px;
 }
 
-.brand-mark {
-  width: 54px;
-  height: 54px;
-  display: grid;
-  place-items: center;
+.desktop-brand-logo {
+  width: min(260px, 48vw);
+  max-height: 58px;
+  object-fit: contain;
   border-radius: 8px;
-  color: #ffffff;
-  background: var(--accent);
-  font-weight: 760;
-  letter-spacing: 0;
+  background: #ffffff;
+  padding: 9px 12px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 46, 0.1);
+}
+
+.desktop-brand-logo.compact {
+  width: min(220px, 42vw);
+  max-height: 50px;
 }
 
 .eyebrow {
@@ -133,7 +134,7 @@ input {
 
 input:focus {
   border-color: var(--accent);
-  outline: 3px solid rgba(23, 107, 99, 0.14);
+  outline: 3px solid rgba(254, 40, 4, 0.14);
 }
 
 button {
@@ -161,9 +162,9 @@ button:disabled {
 }
 
 .secondary {
-  color: var(--accent-strong);
-  background: #e7f2f0;
-  border: 1px solid #b8d8d2;
+  color: var(--accent);
+  background: #fff2ef;
+  border: 1px solid #ffc9bf;
 }
 
 .ghost {

@@ -30,9 +30,12 @@ test("public API contract and desktop client use the same server API boundary", 
   const tokenStore = new InMemoryDesktopTokenStore();
   const desktop = new DesktopApiClient({ apiBase: base, tokenStore });
   const contract = await desktop.getContract();
-  assert.equal(contract.stage, "stage_32_public_api_contract");
+  assert.equal(contract.stage, "stage_36_fns_registry_desktop_packaging");
   assert.equal(contract.routes.some((route) => route.id === "orders.create" && route.clients.includes("desktop")), true);
   assert.equal(contract.routes.some((route) => route.id === "companies.suggest" && route.auth === "public"), true);
+  assert.equal(contract.routes.some((route) => route.id === "roles.create" && route.permission === "roles.manage"), true);
+  assert.equal(contract.routes.some((route) => route.id === "permissions.list" && route.clients.includes("web")), true);
+  assert.equal(contract.routes.some((route) => route.id === "tracking.fleet-locations" && route.permission === "tracking.read"), true);
   assert.equal(contract.invariants.some((item) => item.includes("PostgreSQL")), true);
 
   const login = await desktop.login({
@@ -100,7 +103,7 @@ test("desktop client gets authorization decisions from API permissions", async (
         roleCodes: ["driver"]
       }
     }),
-    /Missing permission: users.create/
+    /Недостаточно прав для этого действия/
   );
 });
 

@@ -76,7 +76,7 @@ test("invoice, act and payments move invoice through payment statuses", () => {
   const context = setup();
   const order = createOrder(context, 100000);
 
-  const invoice = context.finance.createInvoice(context.admin, order.order.id, { dueAt: "2026-05-30T00:00:00Z" });
+  const invoice = context.finance.createInvoice(context.admin, order.order.id, { dueAt: "2027-05-30T00:00:00Z" });
   const act = context.finance.createAct(context.admin, order.order.id, { sourceInvoiceId: invoice.id });
   const partial = context.finance.registerPayment(context.admin, invoice.id, { amount: 40000 });
   const final = context.finance.registerPayment(context.admin, invoice.id, { amount: 60000 });

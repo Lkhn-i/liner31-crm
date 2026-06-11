@@ -7,7 +7,14 @@ import {
 } from "./persistence.ts";
 import type {
   Address,
+  CarrierBlockReason,
+  CarrierBlockReasonCode,
+  CarrierCorrectionRule,
+  CarrierCorrectionRuleAction,
+  CarrierCorrectionRuleKind,
+  CarrierQualityScoreSnapshot,
   Counterparty,
+  CounterpartyChangeEvent,
   CounterpartyPoint,
   Coupling,
   Driver,
@@ -34,6 +41,7 @@ export class MasterDataStore {
   transportColumns: MasterMap<TransportColumn> = new Map();
   couplings: MasterMap<Coupling> = new Map();
   counterparties: MasterMap<Counterparty> = new Map();
+  counterpartyChangeEvents: MasterMap<CounterpartyChangeEvent> = new Map();
   addresses: MasterMap<Address> = new Map();
   counterpartyPoints: MasterMap<CounterpartyPoint> = new Map();
   geofences: MasterMap<Geofence> = new Map();
@@ -306,8 +314,16 @@ export class MasterDataStore {
     return this.listByOrg(this.counterparties, actor, includeArchived);
   }
 
+  getCounterparty(actor: Actor, id: string, includeArchived = false) {
+    const counterparty = this.counterparties.get(id);
+    if (!counterparty || counterparty.organizationId !== actor.organization.id) return null;
+    if (!includeArchived && counterparty.status === "archived") return null;
+    return clone(counterparty);
+  }
+
   createCounterparty(actor: Actor, input: Partial<Counterparty> & { name: string; type: Counterparty["type"] }) {
     if (!input.name) throw new Error("name is required");
+    this.assertCounterpartyNaturalKeyAvailable(actor, input);
     const counterparty = this.withBase<Counterparty>(actor, {
       name: input.name,
       inn: input.inn,
@@ -315,19 +331,152 @@ export class MasterDataStore {
       type: input.type,
       contactName: input.contactName,
       contactPhone: input.contactPhone,
+      carrierProfile: input.type === "carrier" ? normalizeCarrierProfile(input.carrierProfile) : undefined,
       externalIds: input.externalIds ?? {}
     }, "cnt");
     this.counterparties.set(counterparty.id, counterparty);
+    this.addCounterpartyChange(actor, counterparty, "created", {}, { source: "manual" });
     this.persist();
     return counterparty;
   }
 
   updateCounterparty(actor: Actor, id: string, patch: Partial<Counterparty>) {
-    return this.patchEntity(this.counterparties, actor, id, patch);
+    const counterparty = this.counterparties.get(id);
+    if (!counterparty || counterparty.organizationId !== actor.organization.id) return null;
+    const before = clone(counterparty);
+    Object.assign(counterparty, patch, {
+      id: counterparty.id,
+      organizationId: counterparty.organizationId,
+      carrierProfile: patch.carrierProfile ? normalizeCarrierProfile(patch.carrierProfile) : counterparty.carrierProfile,
+      updatedAt: nowIso()
+    });
+    if (counterparty.type === "carrier" && !counterparty.carrierProfile) {
+      counterparty.carrierProfile = emptyCarrierProfile();
+    }
+    if (counterparty.type !== "carrier") {
+      counterparty.carrierProfile = undefined;
+    }
+    const changes = diffCounterparty(before, counterparty, ["name", "inn", "kpp", "type", "contactName", "contactPhone", "status", "externalIds"]);
+    this.addCounterpartyChange(actor, counterparty, "updated", changes, { source: "manual" });
+    this.persist();
+    return counterparty;
   }
 
   archiveCounterparty(actor: Actor, id: string) {
-    return this.archiveEntity(this.counterparties, actor, id);
+    const archived = this.archiveEntity(this.counterparties, actor, id);
+    if (archived) {
+      this.addCounterpartyChange(actor, archived, "archived", { status: { from: "active", to: "archived" } }, {});
+      this.persist();
+    }
+    return archived;
+  }
+
+  listCounterpartyHistory(actor: Actor, counterpartyId: string) {
+    this.requireCounterparty(actor, counterpartyId, true);
+    return [...this.counterpartyChangeEvents.values()]
+      .filter((event) => event.organizationId === actor.organization.id && event.counterpartyId === counterpartyId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map(clone);
+  }
+
+  blockCarrier(actor: Actor, counterpartyId: string, input: { code?: CarrierBlockReasonCode; comment?: string } = {}) {
+    const counterparty = this.requireCarrier(actor, counterpartyId, true);
+    const at = nowIso();
+    const reason: CarrierBlockReason = {
+      id: createId("cbr"),
+      code: input.code ?? "other",
+      comment: input.comment?.trim() || undefined,
+      createdByUserId: actor.user?.id ?? "system",
+      createdAt: at
+    };
+    counterparty.carrierProfile = normalizeCarrierProfile(counterparty.carrierProfile);
+    counterparty.carrierProfile.blockReasons.push(reason);
+    const previousStatus = counterparty.status;
+    counterparty.status = "blocked";
+    counterparty.updatedAt = at;
+    this.addCounterpartyChange(actor, counterparty, "carrier_blocked", {
+      status: { from: previousStatus, to: "blocked" }
+    }, { reason });
+    this.persist();
+    return clone(counterparty);
+  }
+
+  unblockCarrier(actor: Actor, counterpartyId: string, input: { reasonId?: string; comment?: string } = {}) {
+    const counterparty = this.requireCarrier(actor, counterpartyId, true);
+    const profile = normalizeCarrierProfile(counterparty.carrierProfile);
+    const at = nowIso();
+    let resolved = 0;
+    for (const reason of profile.blockReasons) {
+      if (reason.resolvedAt) continue;
+      if (input.reasonId && reason.id !== input.reasonId) continue;
+      reason.resolvedAt = at;
+      reason.resolvedByUserId = actor.user?.id ?? "system";
+      reason.resolutionComment = input.comment?.trim() || undefined;
+      resolved += 1;
+    }
+    if (input.reasonId && resolved === 0) throw new Error("Active block reason not found");
+    counterparty.carrierProfile = profile;
+    const stillBlocked = profile.blockReasons.some((reason) => !reason.resolvedAt);
+    const previousStatus = counterparty.status;
+    if (!stillBlocked && counterparty.status === "blocked") counterparty.status = "active";
+    counterparty.updatedAt = at;
+    this.addCounterpartyChange(actor, counterparty, "carrier_unblocked", {
+      status: { from: previousStatus, to: counterparty.status }
+    }, { reasonId: input.reasonId, resolved });
+    this.persist();
+    return clone(counterparty);
+  }
+
+  addCarrierCorrectionRule(actor: Actor, counterpartyId: string, input: {
+    kind?: CarrierCorrectionRuleKind;
+    action?: CarrierCorrectionRuleAction;
+    targetCounterpartyId?: string;
+    reason?: string;
+  }) {
+    const counterparty = this.requireCarrier(actor, counterpartyId, true);
+    const reason = input.reason?.trim();
+    if (!reason) throw new Error("reason is required");
+    const action = input.action ?? "keep_with_note";
+    if ((action === "merge_into_existing" || action === "archive_duplicate") && !input.targetCounterpartyId) {
+      throw new Error("targetCounterpartyId is required for merge or archive duplicate rules");
+    }
+    if (input.targetCounterpartyId === counterparty.id) throw new Error("targetCounterpartyId cannot point to the same card");
+    if (input.targetCounterpartyId) this.requireCounterparty(actor, input.targetCounterpartyId, true);
+    const rule: CarrierCorrectionRule = {
+      id: createId("ccr"),
+      kind: input.kind ?? "manual_cleanup",
+      action,
+      targetCounterpartyId: input.targetCounterpartyId,
+      reason,
+      createdByUserId: actor.user?.id ?? "system",
+      createdAt: nowIso()
+    };
+    counterparty.carrierProfile = normalizeCarrierProfile(counterparty.carrierProfile);
+    counterparty.carrierProfile.correctionRules.push(rule);
+    counterparty.updatedAt = nowIso();
+    this.addCounterpartyChange(actor, counterparty, "carrier_correction_rule_added", {}, { rule });
+    this.persist();
+    return clone(rule);
+  }
+
+  setCarrierQualityScore(actor: Actor, counterpartyId: string, qualityScore: CarrierQualityScoreSnapshot) {
+    const counterparty = this.requireCarrier(actor, counterpartyId, true);
+    counterparty.carrierProfile = normalizeCarrierProfile(counterparty.carrierProfile);
+    const previous = counterparty.carrierProfile.qualityScore;
+    counterparty.carrierProfile.qualityScore = clone(qualityScore);
+    counterparty.updatedAt = nowIso();
+    this.addCounterpartyChange(actor, counterparty, "carrier_quality_recalculated", {
+      qualityScore: { from: previous?.score, to: qualityScore.score }
+    }, { qualityScore });
+    this.persist();
+    return clone(counterparty.carrierProfile.qualityScore);
+  }
+
+  listActiveCarrierBlockReasons(actor: Actor, counterpartyId: string) {
+    const counterparty = this.requireCarrier(actor, counterpartyId, true);
+    return (counterparty.carrierProfile?.blockReasons ?? [])
+      .filter((reason) => !reason.resolvedAt)
+      .map(clone);
   }
 
   listAddresses(actor: Actor, includeArchived = false) {
@@ -411,6 +560,7 @@ export class MasterDataStore {
   }
 
   archiveEntityByName(actor: Actor, entity: MasterEntityName, id: string) {
+    if (entity === "counterparties") return this.archiveCounterparty(actor, id);
     return this.archiveEntity(this.mapFor(entity), actor, id);
   }
 
@@ -456,6 +606,18 @@ export class MasterDataStore {
   private importOne(actor: Actor, entityType: ImportEntityType, row: ImportRow) {
     if (entityType === "vehicles") {
       const plateNumber = stringField(row, "plateNumber");
+      const existing = this.findVehicleForImport(actor, row, plateNumber);
+      if (existing) {
+        const externalIds = mergeExternalIds(existing.externalIds, externalIdFromRow(row));
+        this.updateVehicle(actor, existing.id, compactPatch({
+          plateNumber,
+          brand: optionalStringField(row, "brand"),
+          model: optionalStringField(row, "model"),
+          vin: optionalStringField(row, "vin"),
+          externalIds
+        }));
+        return;
+      }
       this.createVehicle(actor, {
         plateNumber,
         brand: optionalStringField(row, "brand"),
@@ -467,6 +629,15 @@ export class MasterDataStore {
     }
     if (entityType === "trailers") {
       const plateNumber = stringField(row, "plateNumber");
+      const existing = this.findTrailerForImport(actor, row, plateNumber);
+      if (existing) {
+        this.updateTrailer(actor, existing.id, compactPatch({
+          plateNumber,
+          trailerType: optionalStringField(row, "trailerType"),
+          externalIds: mergeExternalIds(existing.externalIds, externalIdFromRow(row))
+        }));
+        return;
+      }
       this.createTrailer(actor, {
         plateNumber,
         trailerType: optionalStringField(row, "trailerType"),
@@ -476,6 +647,16 @@ export class MasterDataStore {
     }
     if (entityType === "drivers") {
       const fullName = stringField(row, "fullName");
+      const existing = this.findDriverForImport(actor, row);
+      if (existing) {
+        this.updateDriver(actor, existing.id, compactPatch({
+          fullName,
+          phone: optionalStringField(row, "phone"),
+          licenseNumber: optionalStringField(row, "licenseNumber"),
+          externalIds: mergeExternalIds(existing.externalIds, externalIdFromRow(row))
+        }));
+        return;
+      }
       this.createDriver(actor, {
         fullName,
         phone: optionalStringField(row, "phone"),
@@ -486,20 +667,44 @@ export class MasterDataStore {
     }
     if (entityType === "counterparties") {
       const name = stringField(row, "name");
-      this.createCounterparty(actor, {
+      const type = counterpartyTypeFromRow(row);
+      const patch: Partial<Counterparty> & { name: string; type: Counterparty["type"] } = {
         name,
-        type: (optionalStringField(row, "type") as Counterparty["type"]) || "customer",
+        type,
         inn: optionalStringField(row, "inn"),
         kpp: optionalStringField(row, "kpp"),
         externalIds: externalIdFromRow(row)
-      });
+      };
+      const existing = this.findCounterpartyForImport(actor, row, patch);
+      if (existing) {
+        const updated = this.updateCounterparty(actor, existing.id, compactPatch({
+          ...patch,
+          externalIds: mergeExternalIds(existing.externalIds, patch.externalIds)
+        }));
+        if (updated) {
+          this.addCounterpartyChange(actor, updated, "dedup_upserted", {}, { source: "import", matchedBy: counterpartyImportMatchReason(existing, row, patch) });
+          this.persist();
+        }
+        return;
+      }
+      this.createCounterparty(actor, patch);
       return;
     }
     if (entityType === "addresses") {
       const originalText = stringField(row, "originalText");
+      const normalizedText = optionalStringField(row, "normalizedText") ?? originalText;
+      const existing = this.findAddressForImport(actor, normalizedText);
+      if (existing) {
+        this.updateAddressForImport(existing, {
+          originalText,
+          normalizedText,
+          source: "import"
+        });
+        return;
+      }
       this.createAddress(actor, {
         originalText,
-        normalizedText: optionalStringField(row, "normalizedText"),
+        normalizedText,
         source: "import"
       });
     }
@@ -565,6 +770,116 @@ export class MasterDataStore {
     if (duplicate) throw new Error(`Duplicate plate number: ${plateNumber}`);
   }
 
+  private requireCounterparty(actor: Actor, id: string, includeArchived = false) {
+    const counterparty = this.counterparties.get(id);
+    if (!counterparty || counterparty.organizationId !== actor.organization.id) throw new Error("Counterparty not found");
+    if (!includeArchived && counterparty.status === "archived") throw new Error("Counterparty is archived");
+    return counterparty;
+  }
+
+  private requireCarrier(actor: Actor, id: string, includeArchived = false) {
+    const counterparty = this.requireCounterparty(actor, id, includeArchived);
+    if (counterparty.type !== "carrier") throw new Error("Counterparty is not a carrier");
+    counterparty.carrierProfile = normalizeCarrierProfile(counterparty.carrierProfile);
+    return counterparty;
+  }
+
+  private addCounterpartyChange(
+    actor: Actor,
+    counterparty: Counterparty,
+    action: CounterpartyChangeEvent["action"],
+    changes: CounterpartyChangeEvent["changes"],
+    payload: Record<string, unknown>
+  ) {
+    const event: CounterpartyChangeEvent = {
+      id: createId("cch"),
+      organizationId: counterparty.organizationId,
+      counterpartyId: counterparty.id,
+      actorUserId: actor.user?.id ?? "system",
+      action,
+      changes,
+      payload,
+      createdAt: nowIso()
+    };
+    this.counterpartyChangeEvents.set(event.id, event);
+    return event;
+  }
+
+  private findVehicleForImport(actor: Actor, row: ImportRow, plateNumber: string) {
+    return this.findByExternal(actor, row, this.vehicles) ??
+      this.listVehicles(actor, true).find((vehicle) => normalizeNaturalKey(vehicle.plateNumber) === normalizeNaturalKey(plateNumber));
+  }
+
+  private findTrailerForImport(actor: Actor, row: ImportRow, plateNumber: string) {
+    return this.findByExternal(actor, row, this.trailers) ??
+      this.listTrailers(actor, true).find((trailer) => normalizeNaturalKey(trailer.plateNumber) === normalizeNaturalKey(plateNumber));
+  }
+
+  private findDriverForImport(actor: Actor, row: ImportRow) {
+    const licenseNumber = optionalStringField(row, "licenseNumber");
+    const phone = optionalStringField(row, "phone");
+    return this.findByExternal(actor, row, this.drivers) ??
+      this.listDrivers(actor, true).find((driver) =>
+        Boolean(licenseNumber && driver.licenseNumber && normalizeNaturalKey(driver.licenseNumber) === normalizeNaturalKey(licenseNumber)) ||
+        Boolean(phone && driver.phone && normalizePhone(driver.phone) === normalizePhone(phone))
+      );
+  }
+
+  private findCounterpartyForImport(
+    actor: Actor,
+    row: ImportRow,
+    input: Pick<Counterparty, "name" | "type"> & Partial<Counterparty>
+  ) {
+    return this.findByExternal(actor, row, this.counterparties) ??
+      this.listCounterparties(actor, true).find((counterparty) =>
+        counterparty.type === input.type && (
+          Boolean(input.inn && counterparty.inn && normalizeNaturalKey(counterparty.inn) === normalizeNaturalKey(input.inn) && normalizeNaturalKey(counterparty.kpp) === normalizeNaturalKey(input.kpp)) ||
+          (!input.inn && !counterparty.inn && normalizeNaturalKey(counterparty.name) === normalizeNaturalKey(input.name))
+        )
+      );
+  }
+
+  private findAddressForImport(actor: Actor, normalizedText: string) {
+    return this.listAddresses(actor, true).find((address) => normalizeNaturalKey(address.normalizedText) === normalizeNaturalKey(normalizedText));
+  }
+
+  private assertCounterpartyNaturalKeyAvailable(actor: Actor, input: Pick<Counterparty, "name" | "type"> & Partial<Counterparty>) {
+    const duplicate = this.findCounterpartyByNaturalKey(actor, input);
+    if (!duplicate) return;
+    const key = input.inn ? "inn/kpp/type" : "name/type";
+    throw new Error(`Duplicate counterparty ${key}: ${input.name}`);
+  }
+
+  private findCounterpartyByNaturalKey(actor: Actor, input: Pick<Counterparty, "name" | "type"> & Partial<Counterparty>) {
+    return this.listCounterparties(actor, true).find((counterparty) =>
+      counterparty.status !== "archived" &&
+      counterparty.type === input.type && (
+        Boolean(input.inn && counterparty.inn && normalizeNaturalKey(counterparty.inn) === normalizeNaturalKey(input.inn) && normalizeNaturalKey(counterparty.kpp) === normalizeNaturalKey(input.kpp)) ||
+        (!input.inn && !counterparty.inn && normalizeNaturalKey(counterparty.name) === normalizeNaturalKey(input.name))
+      )
+    );
+  }
+
+  private findByExternal<T extends { organizationId: string; externalIds: Record<string, string> }>(actor: Actor, row: ImportRow, map: MasterMap<T>) {
+    const externalSystem = optionalStringField(row, "externalSystem");
+    const externalId = optionalStringField(row, "externalId");
+    if (!externalSystem || !externalId) return undefined;
+    return [...map.values()].find((entity) =>
+      entity.organizationId === actor.organization.id &&
+      entity.externalIds[externalSystem] === externalId
+    );
+  }
+
+  private updateAddressForImport(address: Address, patch: Partial<Address>) {
+    Object.assign(address, patch, {
+      id: address.id,
+      organizationId: address.organizationId,
+      updatedAt: nowIso()
+    });
+    this.persist();
+    return address;
+  }
+
   private mapFor(entity: MasterEntityName): MasterMap<any> {
     const maps: Record<MasterEntityName, MasterMap<any>> = {
       vehicles: this.vehicles,
@@ -588,7 +903,8 @@ export class MasterDataStore {
     this.vehicleGroups = new Map(snapshot.vehicleGroups.map((item) => [item.id, item]));
     this.transportColumns = new Map(snapshot.transportColumns.map((item) => [item.id, item]));
     this.couplings = new Map(snapshot.couplings.map((item) => [item.id, item]));
-    this.counterparties = new Map(snapshot.counterparties.map((item) => [item.id, item]));
+    this.counterparties = new Map(snapshot.counterparties.map((item) => [item.id, normalizeLoadedCounterparty(item)]));
+    this.counterpartyChangeEvents = new Map((snapshot.counterpartyChangeEvents ?? []).map((item) => [item.id, item]));
     this.addresses = new Map(snapshot.addresses.map((item) => [item.id, item]));
     this.counterpartyPoints = new Map(snapshot.counterpartyPoints.map((item) => [item.id, item]));
     this.geofences = new Map(snapshot.geofences.map((item) => [item.id, item]));
@@ -604,6 +920,7 @@ export class MasterDataStore {
       transportColumns: [...this.transportColumns.values()],
       couplings: [...this.couplings.values()],
       counterparties: [...this.counterparties.values()],
+      counterpartyChangeEvents: [...this.counterpartyChangeEvents.values()],
       addresses: [...this.addresses.values()],
       counterpartyPoints: [...this.counterpartyPoints.values()],
       geofences: [...this.geofences.values()],
@@ -631,6 +948,85 @@ function externalIdFromRow(row: ImportRow) {
   const externalSystem = optionalStringField(row, "externalSystem");
   const externalId = optionalStringField(row, "externalId");
   return externalSystem && externalId ? { [externalSystem]: externalId } : {};
+}
+
+function mergeExternalIds(existing: Record<string, string> | undefined, next: Record<string, string> | undefined) {
+  return {
+    ...(existing ?? {}),
+    ...(next ?? {})
+  };
+}
+
+function compactPatch<T extends Record<string, unknown>>(patch: T): T {
+  return Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) as T;
+}
+
+function counterpartyTypeFromRow(row: ImportRow): Counterparty["type"] {
+  const value = optionalStringField(row, "type") ?? "customer";
+  const allowed: Counterparty["type"][] = ["customer", "shipper", "consignee", "carrier", "supplier"];
+  if (!allowed.includes(value as Counterparty["type"])) throw new Error(`Unsupported counterparty type: ${value}`);
+  return value as Counterparty["type"];
+}
+
+function counterpartyImportMatchReason(existing: Counterparty, row: ImportRow, input: Pick<Counterparty, "name" | "type"> & Partial<Counterparty>) {
+  const externalSystem = optionalStringField(row, "externalSystem");
+  const externalId = optionalStringField(row, "externalId");
+  if (externalSystem && externalId && existing.externalIds[externalSystem] === externalId) return "external_id";
+  if (input.inn && existing.inn && normalizeNaturalKey(input.inn) === normalizeNaturalKey(existing.inn)) return "inn_kpp_type";
+  return "name_type";
+}
+
+function emptyCarrierProfile(): NonNullable<Counterparty["carrierProfile"]> {
+  return {
+    blockReasons: [],
+    correctionRules: []
+  };
+}
+
+function normalizeCarrierProfile(profile: Counterparty["carrierProfile"]): NonNullable<Counterparty["carrierProfile"]> {
+  return {
+    blockReasons: [...(profile?.blockReasons ?? [])],
+    correctionRules: [...(profile?.correctionRules ?? [])],
+    qualityScore: profile?.qualityScore ? clone(profile.qualityScore) : undefined
+  };
+}
+
+function normalizeLoadedCounterparty(counterparty: Counterparty): Counterparty {
+  const normalized = clone(counterparty);
+  if (normalized.type === "carrier") {
+    normalized.carrierProfile = normalizeCarrierProfile(normalized.carrierProfile);
+  } else {
+    normalized.carrierProfile = undefined;
+  }
+  return normalized;
+}
+
+function diffCounterparty(before: Counterparty, after: Counterparty, fields: Array<keyof Counterparty>) {
+  const changes: CounterpartyChangeEvent["changes"] = {};
+  for (const field of fields) {
+    const from = before[field];
+    const to = after[field];
+    if (JSON.stringify(from) !== JSON.stringify(to)) {
+      changes[String(field)] = { from, to };
+    }
+  }
+  return changes;
+}
+
+function normalizeNaturalKey(value?: string) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[«»"]/g, "");
+}
+
+function normalizePhone(value?: string) {
+  return String(value ?? "").replace(/\D+/g, "");
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
 }
 
 export const masterDataStore = new MasterDataStore();

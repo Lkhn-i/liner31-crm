@@ -1,16 +1,35 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolve, sep } from "node:path";
+import { extname, resolve, sep } from "node:path";
+
+export type ShellSecurityOptions = {
+  allowYandexMaps?: boolean;
+};
+
+type ShellWriteOptions = {
+  headers?: Record<string, string>;
+  security?: ShellSecurityOptions;
+};
 
 export class InMemorySessionStore<T> {
-  private sessions = new Map<string, { value: T; expiresAtMs?: number }>();
+  private sessions = new Map<string, { value: T; expiresAtMs?: number; createdAtMs: number }>();
+  private maxEntries: number;
+
+  constructor(options: { maxEntries?: number } = {}) {
+    this.maxEntries = Number.isFinite(options.maxEntries) && Number(options.maxEntries) > 0
+      ? Math.floor(Number(options.maxEntries))
+      : 1000;
+  }
 
   create(value: T, options: { expiresAt?: string; ttlMs?: number } = {}) {
+    this.prune();
     const id = `shs_${randomBytes(24).toString("base64url")}`;
     this.sessions.set(id, {
       value: structuredClone(value),
-      expiresAtMs: resolveExpiresAtMs(options)
+      expiresAtMs: resolveExpiresAtMs(options),
+      createdAtMs: Date.now()
     });
+    this.enforceMaxEntries();
     return id;
   }
 
@@ -25,14 +44,37 @@ export class InMemorySessionStore<T> {
   }
 
   set(id: string, value: T, options: { expiresAt?: string; ttlMs?: number } = {}) {
+    this.prune();
     this.sessions.set(id, {
       value: structuredClone(value),
-      expiresAtMs: resolveExpiresAtMs(options)
+      expiresAtMs: resolveExpiresAtMs(options),
+      createdAtMs: Date.now()
     });
+    this.enforceMaxEntries();
   }
 
   delete(id: string) {
     this.sessions.delete(id);
+  }
+
+  size() {
+    this.prune();
+    return this.sessions.size;
+  }
+
+  private prune() {
+    const now = Date.now();
+    for (const [id, entry] of this.sessions.entries()) {
+      if (entry.expiresAtMs !== undefined && entry.expiresAtMs <= now) this.sessions.delete(id);
+    }
+  }
+
+  private enforceMaxEntries() {
+    if (this.sessions.size <= this.maxEntries) return;
+    const ordered = [...this.sessions.entries()].sort(([, left], [, right]) => left.createdAtMs - right.createdAtMs);
+    for (const [id] of ordered.slice(0, this.sessions.size - this.maxEntries)) {
+      this.sessions.delete(id);
+    }
   }
 }
 
@@ -83,11 +125,11 @@ export function clearCookie(name: string, options: { path?: string } = {}) {
   return `${name}=; Path=${options.path ?? "/"}; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-export function applyShellSecurityHeaders(response: ServerResponse) {
+export function applyShellSecurityHeaders(response: ServerResponse, options: ShellSecurityOptions = {}) {
   response.setHeader("x-content-type-options", "nosniff");
   response.setHeader("x-frame-options", "DENY");
   response.setHeader("referrer-policy", "no-referrer");
-  response.setHeader("content-security-policy", "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'");
+  response.setHeader("content-security-policy", buildShellContentSecurityPolicy(options));
 }
 
 export function resolvePublicPath(publicDir: string, requestPath: string) {
@@ -96,20 +138,35 @@ export function resolvePublicPath(publicDir: string, requestPath: string) {
   return null;
 }
 
-export function writeResponse(response: ServerResponse, statusCode: number, body: string | Buffer, contentType = "text/plain; charset=utf-8") {
-  applyShellSecurityHeaders(response);
-  response.writeHead(statusCode, { "content-type": contentType, "cache-control": "no-store" });
+export function writeResponse(
+  response: ServerResponse,
+  statusCode: number,
+  body: string | Buffer,
+  contentType = "text/plain; charset=utf-8",
+  options: ShellWriteOptions = {}
+) {
+  applyShellSecurityHeaders(response, options.security);
+  response.writeHead(statusCode, {
+    "content-type": contentType,
+    "cache-control": "no-store",
+    ...(options.headers ?? {})
+  });
   response.end(body);
 }
 
-export function writeJson(response: ServerResponse, statusCode: number, payload: unknown, extraHeaders?: Record<string, string>) {
-  applyShellSecurityHeaders(response);
+export function writeJson(response: ServerResponse, statusCode: number, payload: unknown, options: Record<string, string> | ShellWriteOptions = {}) {
+  const normalized = normalizeWriteOptions(options);
+  applyShellSecurityHeaders(response, normalized.security);
   response.writeHead(statusCode, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
-    ...(extraHeaders ?? {})
+    ...(normalized.headers ?? {})
   });
   response.end(JSON.stringify(payload, null, 2));
+}
+
+export function contentTypeForPath(filePath: string) {
+  return contentTypes[extname(filePath).toLowerCase()] ?? "application/octet-stream";
 }
 
 export async function readRequestBody(request: IncomingMessage, maxBytes: number) {
@@ -137,7 +194,72 @@ export function stripAuthTokens<T extends Record<string, unknown> | null>(payloa
 
 export class ProxyBodyTooLargeError extends Error {
   constructor(limitBytes: number) {
-    super(`Request body exceeds ${limitBytes} bytes`);
+    super(`В запросе слишком много данных. Максимальный размер: ${limitBytes} байт.`);
     this.name = "ProxyBodyTooLargeError";
   }
+}
+
+function normalizeWriteOptions(options: Record<string, string> | ShellWriteOptions): ShellWriteOptions {
+  if ("headers" in options || "security" in options) return options;
+  return { headers: options };
+}
+
+function buildShellContentSecurityPolicy(options: ShellSecurityOptions) {
+  const yandexSources = [
+    "https://api-maps.yandex.ru",
+    "https://*.api-maps.yandex.ru",
+    "https://enterprise.api-maps.yandex.ru",
+    "https://suggest-maps.yandex.ru",
+    "https://*.maps.yandex.net",
+    "https://yandex.ru"
+  ];
+  const imgSrc = ["'self'", "data:"];
+  const scriptSrc = ["'self'"];
+  const styleSrc = ["'self'", "'unsafe-inline'"];
+  const connectSrc = ["'self'"];
+  const frameSrc = ["'none'"];
+  const childSrc = ["'none'"];
+
+  if (options.allowYandexMaps) {
+    imgSrc.push(...yandexSources);
+    scriptSrc.push(...yandexSources);
+    styleSrc.push("blob:");
+    connectSrc.push(...yandexSources);
+    frameSrc.splice(0, frameSrc.length, "https://api-maps.yandex.ru");
+    childSrc.splice(0, childSrc.length, "https://api-maps.yandex.ru");
+  }
+
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    `img-src ${unique(imgSrc).join(" ")}`,
+    `script-src ${unique(scriptSrc).join(" ")}`,
+    `style-src ${unique(styleSrc).join(" ")}`,
+    `connect-src ${unique(connectSrc).join(" ")}`,
+    `frame-src ${unique(frameSrc).join(" ")}`,
+    `child-src ${unique(childSrc).join(" ")}`
+  ].join("; ");
+}
+
+const contentTypes: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".webp": "image/webp",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2"
+};
+
+function unique(values: string[]) {
+  return [...new Set(values)];
 }

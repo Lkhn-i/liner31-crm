@@ -39,9 +39,9 @@ function firstOrderInput(sequence = 1) {
   };
 }
 
-test("start onboarding keeps company requisites on the created organization", () => {
+test("start onboarding keeps company requisites on the created organization", async () => {
   const { core, start } = setup();
-  const onboarded = start.onboard({
+  const onboarded = await start.onboard({
     organizationName: "Сбер",
     legalName: "Публичное акционерное общество \"Сбербанк России\"",
     inn: "7707083893",
@@ -65,9 +65,34 @@ test("start onboarding keeps company requisites on the created organization", ()
   assert.equal(actor.organization.legalName, "Публичное акционерное общество \"Сбербанк России\"");
 });
 
-test("start onboarding creates trial workspace and first order without integrations", async () => {
+test("start onboarding honors strict official FNS company verification", async (t) => {
+  withStrictFnsMock(t);
+  const { start } = setup();
+
+  await assert.rejects(
+    () => start.onboard({
+      organizationName: "Сбер",
+      legalName: "Публичное акционерное общество \"Сбербанк России\"",
+      inn: "7707083893",
+      kpp: "770101001",
+      ogrn: "1027700132195",
+      legalAddress: "117312, г. Москва, ул. Вавилова, д. 19",
+      adminEmail: "owner-fns-mismatch@example.test",
+      adminFullName: "Company Owner",
+      adminPassword: "owner-password"
+    }),
+    (error) => {
+      assert.equal(error instanceof StartError, true);
+      assert.equal((error as StartError).code, "START_COMPANY_REGISTRY_MISMATCH");
+      assert.equal((error as StartError).message, "КПП не совпадает с данными ФНС для этого ИНН/ОГРН.");
+      return true;
+    }
+  );
+});
+
+test("start onboarding creates active workspace and first order with integrations available", async () => {
   const { core, tms, start } = setup();
-  const onboarded = start.onboard({
+  const onboarded = await start.onboard({
     organizationName: "Small Carrier 17",
     adminEmail: "owner17@example.test",
     adminFullName: "Small Owner",
@@ -79,26 +104,78 @@ test("start onboarding creates trial workspace and first order without integrati
   const feature = start.getFeatureStatus(actor, "integrations");
   const first = await start.createFirstOrder(actor, firstOrderInput(1));
 
-  assert.equal(onboarded.workspace.planCode, "trial");
-  assert.equal(feature.enabled, false);
+  assert.equal(onboarded.workspace.planCode, "standard");
+  assert.equal(feature.enabled, true);
   assert.equal(first.order.order.customerId?.length > 0, true);
   assert.equal(first.order.points.length, 2);
   assert.equal(tms.listOrders(actor).length, 1);
   assert.equal(first.workspace.completedSteps.firstOrder, true);
 });
 
-test("start trial limits block the fourth quick-start order", async () => {
+function withStrictFnsMock(t: { after: (callback: () => void) => void }) {
+  const originalFetch = globalThis.fetch;
+  const originalFnsEnabled = process.env.CARGORUN_FNS_EGRUL_ENABLED;
+  const originalFnsStrict = process.env.CARGORUN_FNS_EGRUL_STRICT_SIGNUP;
+  const originalFnsBaseUrl = process.env.CARGORUN_FNS_EGRUL_BASE_URL;
+  const baseUrl = "https://start-fns.example.test/";
+
+  process.env.CARGORUN_FNS_EGRUL_ENABLED = "true";
+  process.env.CARGORUN_FNS_EGRUL_STRICT_SIGNUP = "true";
+  process.env.CARGORUN_FNS_EGRUL_BASE_URL = baseUrl;
+  globalThis.fetch = async (input: URL | RequestInfo) => {
+    const url = typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+    if (url === baseUrl) return jsonResponse({ t: "start-fns-token", captchaRequired: false });
+    if (url.startsWith(`${baseUrl}search-result/start-fns-token`)) {
+      return jsonResponse({
+        rows: [{
+          c: "ПАО СБЕРБАНК",
+          cnt: "1",
+          i: "7707083893",
+          k: "ul",
+          n: "ПУБЛИЧНОЕ АКЦИОНЕРНОЕ ОБЩЕСТВО \"СБЕРБАНК РОССИИ\"",
+          o: "1027700132195",
+          p: "773601001",
+          r: "16.08.2002",
+          rn: "Г.Москва"
+        }]
+      });
+    }
+    return originalFetch(input);
+  };
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalFnsEnabled === undefined) delete process.env.CARGORUN_FNS_EGRUL_ENABLED;
+    else process.env.CARGORUN_FNS_EGRUL_ENABLED = originalFnsEnabled;
+    if (originalFnsStrict === undefined) delete process.env.CARGORUN_FNS_EGRUL_STRICT_SIGNUP;
+    else process.env.CARGORUN_FNS_EGRUL_STRICT_SIGNUP = originalFnsStrict;
+    if (originalFnsBaseUrl === undefined) delete process.env.CARGORUN_FNS_EGRUL_BASE_URL;
+    else process.env.CARGORUN_FNS_EGRUL_BASE_URL = originalFnsBaseUrl;
+  });
+}
+
+function jsonResponse(payload: unknown) {
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8"
+    }
+  });
+}
+
+test("start quick-start orders are not blocked by product limits", async () => {
   const { start, actor } = setup();
 
   await start.createFirstOrder(actor, firstOrderInput(1));
   await start.createFirstOrder(actor, firstOrderInput(2));
   await start.createFirstOrder(actor, firstOrderInput(3));
+  const fourth = await start.createFirstOrder(actor, firstOrderInput(4));
 
-  await assert.rejects(() => start.createFirstOrder(actor, firstOrderInput(4)), (error) => {
-    assert.equal(error instanceof StartError, true);
-    assert.equal((error as StartError).code, "START_TRIAL_LIMIT_EXCEEDED");
-    return true;
-  });
+  assert.equal(fourth.workspace.usage.orders, 4);
 });
 
 test("start one-click document creates waybill and simple finance dashboard", async () => {
@@ -150,7 +227,7 @@ test("start saved addresses feed suggestions and return-load recommendations", a
   assert.equal(recommendations[0].score >= 90, true);
 });
 
-test("start HTTP routes cover onboarding, first order, one-click document and tariff limit", async (t) => {
+test("start HTTP routes cover onboarding, first order, one-click document and active workspace", async (t) => {
   const server = createServer((request, response) => {
     routeRequest({
       env: "test",
@@ -194,19 +271,19 @@ test("start HTTP routes cover onboarding, first order, one-click document and ta
   const dashboard = await httpRequest(base, "/api/v1/start/finance-dashboard", { token });
   await httpRequest(base, "/api/v1/start/first-order", { method: "POST", token, expectedStatus: 201, body: firstOrderInput(2) });
   await httpRequest(base, "/api/v1/start/first-order", { method: "POST", token, expectedStatus: 201, body: firstOrderInput(3) });
-  const limited = await httpRequest(base, "/api/v1/start/first-order", {
+  const fourth = await httpRequest(base, "/api/v1/start/first-order", {
     method: "POST",
     token,
-    expectedStatus: 409,
+    expectedStatus: 201,
     body: firstOrderInput(4)
   });
 
-  assert.equal(onboarding.data.workspace.planCode, "trial");
-  assert.equal(feature.data.enabled, false);
+  assert.equal(onboarding.data.workspace.planCode, "standard");
+  assert.equal(feature.data.enabled, true);
   assert.equal(order.data.order.points.length, 2);
   assert.equal(document.data.document.status, "generated");
   assert.equal(dashboard.data.totals.orders, 1);
-  assert.equal(limited.data.error.code, "START_TRIAL_LIMIT_EXCEEDED");
+  assert.equal(fourth.data.workspace.usage.orders, 4);
 });
 
 async function httpRequest(base: string, path: string, input: {

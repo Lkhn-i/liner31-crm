@@ -117,6 +117,40 @@ test("copy creates a new draft order with copied points", () => {
   assert.equal(copied.points.length, 2);
 });
 
+test("orders can reference only active carrier counterparties", () => {
+  const { master, tms, actor } = setup();
+  const carrier = master.createCounterparty(actor, { name: "ООО TMS Carrier", type: "carrier" });
+  const customer = master.createCounterparty(actor, { name: "ООО TMS Customer", type: "customer" });
+
+  const created = tms.createOrder(actor, {
+    carrierCounterpartyId: carrier.id,
+    points: [
+      { type: "loading", addressText: "Москва" },
+      { type: "unloading", addressText: "Казань" }
+    ]
+  });
+
+  assert.equal(created.order.carrierCounterpartyId, carrier.id);
+  assert.throws(() => tms.createOrder(actor, {
+    carrierCounterpartyId: customer.id,
+    points: [
+      { type: "loading", addressText: "Москва" },
+      { type: "unloading", addressText: "Казань" }
+    ]
+  }), (error) => {
+    assert.equal(error instanceof TmsError, true);
+    assert.equal((error as TmsError).code, "ORDER_CARRIER_TYPE_INVALID");
+    return true;
+  });
+
+  master.blockCarrier(actor, carrier.id, { code: "payment_risk" });
+  assert.throws(() => tms.updateOrder(actor, created.order.id, { carrierCounterpartyId: carrier.id }), (error) => {
+    assert.equal(error instanceof TmsError, true);
+    assert.equal((error as TmsError).code, "ORDER_CARRIER_BLOCKED");
+    return true;
+  });
+});
+
 test("file-backed tms store survives restart with order graph and sequence", () => {
   const directory = mkdtempSync(join(tmpdir(), "liner31-crm-tms-"));
   const filePath = join(directory, "tms-store.json");

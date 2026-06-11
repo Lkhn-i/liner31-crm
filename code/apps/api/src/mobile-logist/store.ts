@@ -57,9 +57,9 @@ export class MobileLogistStore {
   login(input: MobileLogistLoginInput): MobileLogistLoginResult {
     const email = input.email?.trim();
     const password = input.password?.trim();
-    if (!email || !password) throw new MobileLogistError("AUTH_REQUIRED", "email and password are required", 400);
+    if (!email || !password) throw new MobileLogistError("AUTH_REQUIRED", "Укажите логин и пароль.", 400);
     const user = this.core.verifyUserCredentials(email, password);
-    if (!user) throw new MobileLogistError("AUTH_FAILED", "Invalid credentials", 401);
+    if (!user) throw new MobileLogistError("AUTH_FAILED", "Неверный логин или пароль.", 401);
     if (!canUseMobileBundle(user.roleCodes, "logist")) {
       throw new MobileLogistError("MOBILE_LOGIST_ROLE_REQUIRED", "Only logist roles can sign in to mobile logist app", 403);
     }
@@ -69,7 +69,7 @@ export class MobileLogistStore {
       deviceLabel: input.deviceLabel,
       mobileRoleBundle: "logist"
     });
-    if (!result) throw new MobileLogistError("AUTH_FAILED", "Invalid credentials", 401);
+    if (!result) throw new MobileLogistError("AUTH_FAILED", "Неверный логин или пароль.", 401);
     const actor = this.core.getActor(result.accessToken);
     if (!actor) throw new MobileLogistError("AUTH_FAILED", "Session was not created", 401);
     return {

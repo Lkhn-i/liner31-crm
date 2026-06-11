@@ -3,19 +3,20 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Liner31 CRM Mobile Product Line</title>
+    <title>Лайнер31 CRM: мобильный кабинет</title>
+    <link rel="icon" href="/favicon.png" type="image/png">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <main class="app-shell">
       <header class="topbar">
-        <div>
-          <span class="eyebrow">Liner31 CRM</span>
-          <h1>Mobile Product Line</h1>
+        <div class="mobile-brand">
+          <img src="/brand-logo-full.png" alt="Лайнер31" loading="eager">
+          <h1>Мобильный кабинет</h1>
         </div>
         <div class="topbar-meta">
-          <div id="networkStatus" class="status-pill status-info">online</div>
-          <div id="sessionStatus" class="status-pill">Нет сессии</div>
+          <div id="networkStatus" class="status-pill status-info" aria-live="polite">онлайн</div>
+          <div id="sessionStatus" class="status-pill" aria-live="polite">Нет сессии</div>
         </div>
       </header>
 
@@ -25,17 +26,17 @@
             <span class="eyebrow">Роль</span>
             <h2 id="modeTitle">Водитель</h2>
           </div>
-          <div id="queueBadge" class="status-pill status-neutral hidden">Очередь 0</div>
+          <div id="queueBadge" class="status-pill status-neutral hidden" aria-live="polite">Очередь 0</div>
         </div>
 
-        <div class="segmented" id="modePicker">
-          <button type="button" data-mode="driver" class="segment active">Driver</button>
-          <button type="button" data-mode="logist" class="segment">Logist</button>
-          <button type="button" data-mode="manager" class="segment">Manager</button>
+        <div class="segmented" id="modePicker" role="tablist" aria-label="Роль мобильного кабинета">
+          <button type="button" data-mode="driver" class="segment active" role="tab" aria-selected="true">Водитель</button>
+          <button type="button" data-mode="logist" class="segment" role="tab" aria-selected="false">Логист</button>
+          <button type="button" data-mode="manager" class="segment" role="tab" aria-selected="false">Руководитель</button>
         </div>
 
         <div id="modeHint" class="note">
-          Driver mobile: offline queue, статусы, координаты, документы и чат по назначенным рейсам.
+          Мобильный кабинет водителя: рейсы, статусы, координаты, документы и чат по назначенным заявкам.
         </div>
       </section>
 
@@ -43,15 +44,24 @@
         <form id="loginForm" class="stack">
           <div class="form-grid">
             <label>
-              <span>Email</span>
+              <span>Почта</span>
               <input id="emailInput" name="email" autocomplete="username">
             </label>
             <label>
               <span>Пароль</span>
-              <input id="passwordInput" name="password" type="password" autocomplete="current-password">
+              <span class="password-field">
+                <input id="passwordInput" name="password" type="password" autocomplete="current-password">
+                <button class="password-visibility-toggle" type="button" data-password-toggle="#passwordInput" aria-label="Показать пароль" title="Показать пароль">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path class="eye-slash" d="M4 4l16 16"></path>
+                  </svg>
+                </button>
+              </span>
             </label>
             <label>
-              <span>Device ID</span>
+              <span>ID устройства</span>
               <input id="deviceInput" name="deviceId" value="browser-shell-1">
             </label>
           </div>
@@ -116,8 +126,8 @@
                 </div>
 
                 <div class="button-row">
-                  <a id="googleMapsLink" target="_blank" rel="noreferrer" class="link-button hidden">Google Maps</a>
-                  <a id="yandexLink" target="_blank" rel="noreferrer" class="link-button hidden">Yandex Navigator</a>
+                  <a id="googleMapsLink" target="_blank" rel="noreferrer" class="link-button hidden">Google Карты</a>
+                  <a id="yandexLink" target="_blank" rel="noreferrer" class="link-button hidden">Яндекс Навигатор</a>
                 </div>
 
                 <div id="incidentList" class="list compact-list"></div>
@@ -136,15 +146,15 @@
                   <h3>Координаты</h3>
                   <form id="locationForm" class="form-grid">
                     <label>
-                      <span>Lat</span>
+                      <span>Широта</span>
                       <input name="lat" inputmode="decimal" placeholder="55.7558">
                     </label>
                     <label>
-                      <span>Lon</span>
+                      <span>Долгота</span>
                       <input name="lon" inputmode="decimal" placeholder="37.6173">
                     </label>
                     <label>
-                      <span>Device ID</span>
+                      <span>ID устройства</span>
                       <input name="deviceId" placeholder="phone-1">
                     </label>
                     <button type="submit">Отправить</button>
@@ -189,10 +199,10 @@
 
                 <section class="subsection">
                   <div class="section-head">
-                    <h3>FMS readiness</h3>
+                    <h3>Готовность техники</h3>
                     <span id="driverFmsStatus" class="status-pill">-</span>
                   </div>
-                  <div id="driverFmsSummary" class="note">Нет FMS-контекста</div>
+                  <div id="driverFmsSummary" class="note">Нет данных эксплуатации</div>
                   <div id="driverFmsRequests" class="list compact-list"></div>
                   <div id="driverFmsWorks" class="list compact-list"></div>
                 </section>
@@ -204,20 +214,20 @@
                       <label>
                         <span>Тип</span>
                         <select name="requestType">
-                          <option value="repair">repair</option>
-                          <option value="service">service</option>
-                          <option value="handover">handover</option>
-                          <option value="inspection">inspection</option>
-                          <option value="wash">wash</option>
+                          <option value="repair">Ремонт</option>
+                          <option value="service">Обслуживание</option>
+                          <option value="handover">Передача машины</option>
+                          <option value="inspection">Осмотр</option>
+                          <option value="wash">Мойка</option>
                         </select>
                       </label>
                       <label>
-                        <span>Severity</span>
+                        <span>Срочность</span>
                         <select name="severity">
-                          <option value="medium">medium</option>
-                          <option value="high">high</option>
-                          <option value="critical">critical</option>
-                          <option value="low">low</option>
+                          <option value="medium">Обычная</option>
+                          <option value="high">Высокая</option>
+                          <option value="critical">Критичная</option>
+                          <option value="low">Низкая</option>
                         </select>
                       </label>
                     </div>
@@ -230,24 +240,24 @@
                 </section>
 
                 <section class="subsection">
-                  <h3>Readiness evidence</h3>
+                  <h3>Подтверждение готовности</h3>
                   <form id="driverFmsEvidenceForm" class="stack compact-gap">
                     <div class="form-grid">
                       <label>
-                        <span>Тип evidence</span>
+                        <span>Тип подтверждения</span>
                         <select name="evidenceType">
-                          <option value="note">note</option>
-                          <option value="photo">photo</option>
-                          <option value="checklist">checklist</option>
-                          <option value="document">document</option>
+                          <option value="note">Комментарий</option>
+                          <option value="photo">Фото</option>
+                          <option value="checklist">Чек-лист</option>
+                          <option value="document">Документ</option>
                         </select>
                       </label>
                       <label>
-                        <span>Source</span>
+                        <span>Источник</span>
                         <select name="sourceType">
-                          <option value="manual">manual</option>
-                          <option value="driver_request">driver_request</option>
-                          <option value="service_point">service_point</option>
+                          <option value="manual">Вручную</option>
+                          <option value="driver_request">Заявка водителя</option>
+                          <option value="service_point">Сервисная точка</option>
                         </select>
                       </label>
                     </div>
@@ -260,44 +270,44 @@
                       <input id="driverFmsEvidenceFile" name="file" type="file" accept="image/*,.pdf">
                     </label>
                     <div id="driverFmsEvidenceMeta" class="note">Файл не выбран</div>
-                    <button type="submit">Передать evidence</button>
+                    <button type="submit">Передать подтверждение</button>
                   </form>
                 </section>
 
                 <section class="subsection">
-                  <h3>Service-point event</h3>
+                  <h3>Событие на сервисе</h3>
                   <form id="driverFmsServicePointForm" class="stack compact-gap">
                     <div class="form-grid">
                       <label>
-                        <span>Service work</span>
+                        <span>Сервисная работа</span>
                         <select id="driverFmsServiceWorkId" name="serviceWorkId"></select>
                       </label>
                       <label>
-                        <span>Event</span>
+                        <span>Событие</span>
                         <select name="eventType">
-                          <option value="arrived">arrived</option>
-                          <option value="inspection_started">inspection_started</option>
-                          <option value="service_started">service_started</option>
-                          <option value="service_completed">service_completed</option>
-                          <option value="released_to_trip">released_to_trip</option>
+                          <option value="arrived">Прибыл</option>
+                          <option value="inspection_started">Осмотр начат</option>
+                          <option value="service_started">Работы начаты</option>
+                          <option value="service_completed">Работы завершены</option>
+                          <option value="released_to_trip">Выпущен в рейс</option>
                         </select>
                       </label>
                     </div>
                     <label>
-                      <span>Service point</span>
+                      <span>Сервисная точка</span>
                       <input name="servicePoint" placeholder="СТО или площадка">
                     </label>
                     <label>
-                      <span>Notes</span>
+                      <span>Комментарий</span>
                       <input name="notes" placeholder="Комментарий по выпуску или сервису">
                     </label>
-                    <button type="submit">Отправить event</button>
+                    <button type="submit">Отправить событие</button>
                   </form>
                 </section>
 
                 <section class="subsection">
                   <div class="section-head">
-                    <h3>Push</h3>
+                    <h3>Уведомления</h3>
                     <span id="pushCount" class="muted">0</span>
                   </div>
                   <div id="pushList" class="list compact-list"></div>
@@ -310,7 +320,7 @@
         <section id="logistView" class="mode-view hidden">
           <div class="metric-grid">
             <div class="metric-card">
-              <span class="muted">Непрочитанные inbox</span>
+              <span class="muted">Непрочитанные входящие</span>
               <strong id="logistInboxCount">0</strong>
             </div>
             <div class="metric-card">
@@ -337,7 +347,7 @@
             </section>
 
             <section class="panel">
-              <h2>Risk Trips</h2>
+              <h2>Рейсы с риском</h2>
               <div id="logistRiskList" class="list"></div>
             </section>
 
@@ -347,7 +357,7 @@
             </section>
 
             <section class="panel">
-              <h2>Inbox</h2>
+              <h2>Входящие</h2>
               <div id="logistInboxList" class="list compact-list"></div>
             </section>
 
@@ -358,7 +368,7 @@
 
             <section class="panel">
               <div class="section-head">
-                <h2>FMS</h2>
+                <h2>Эксплуатация</h2>
                 <span id="logistFmsGeneratedAt" class="muted"></span>
               </div>
               <div id="logistFmsSummary" class="list compact-list"></div>
@@ -369,14 +379,14 @@
             <section class="panel">
               <div class="section-head">
                 <h2>Чат</h2>
-                <div id="logistChatScopeLabel" class="muted">scope не выбран</div>
+                <div id="logistChatScopeLabel" class="muted">область не выбрана</div>
               </div>
               <form id="logistChatScopeForm" class="form-grid">
                 <label>
-                  <span>Scope</span>
+                  <span>Область</span>
                   <select id="logistChatScopeType" name="scopeType">
-                    <option value="order">Order</option>
-                    <option value="driver">Driver</option>
+                    <option value="order">Заявка</option>
+                    <option value="driver">Водитель</option>
                   </select>
                 </label>
                 <label>
@@ -425,36 +435,36 @@
               <strong id="managerReceivable">0</strong>
             </div>
             <div class="metric-card">
-              <span class="muted">Флот online</span>
+              <span class="muted">Флот онлайн</span>
               <strong id="managerConnected">0</strong>
             </div>
           </div>
 
           <div class="dashboard-grid manager-grid">
             <section class="panel">
-              <h2>Fleet</h2>
+              <h2>Автопарк</h2>
               <div id="managerFleet" class="list compact-list"></div>
             </section>
 
             <section class="panel">
-              <h2>Weekly Summary</h2>
+              <h2>Недельная сводка</h2>
               <div id="managerWeeklySummary" class="note wide-note"></div>
             </section>
 
             <section class="panel">
-              <h2>Critical Trips</h2>
+              <h2>Критичные рейсы</h2>
               <div id="managerCriticalTrips" class="list"></div>
             </section>
 
             <section class="panel">
-              <h2>FMS readiness</h2>
+              <h2>Готовность техники</h2>
               <div id="managerFmsSummary" class="list compact-list"></div>
             </section>
           </div>
         </section>
       </section>
 
-      <div id="toast" class="toast hidden"></div>
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     </main>
     <script src="/app.js"></script>
   </body>

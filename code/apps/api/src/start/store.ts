@@ -1,6 +1,7 @@
 import { coreStore, type CoreStore } from "../core/store.ts";
+import { validateCompanyRequisitesAgainstOfficialRegistry } from "../core/company-suggestions.ts";
 import type { Actor } from "../core/types.ts";
-import { createId, daysFromNow, nowIso } from "../core/security.ts";
+import { createId, nowIso } from "../core/security.ts";
 import { documentsStore, type DocumentsStore } from "../documents/store.ts";
 import { financeStore, type FinanceStore } from "../finance/store.ts";
 import { masterDataStore, type MasterDataStore } from "../master-data/store.ts";
@@ -67,11 +68,13 @@ export class StartStore {
     this.routing = routing;
   }
 
-  onboard(input: StartOnboardingInput): StartOnboardingResult {
-    if (!input.organizationName?.trim()) throw new StartError("START_ORGANIZATION_NAME_REQUIRED", "organizationName is required");
-    if (!input.adminEmail?.trim()) throw new StartError("START_ADMIN_EMAIL_REQUIRED", "adminEmail is required");
-    if (!input.adminFullName?.trim()) throw new StartError("START_ADMIN_NAME_REQUIRED", "adminFullName is required");
-    if (!input.adminPassword?.trim()) throw new StartError("START_ADMIN_PASSWORD_REQUIRED", "adminPassword is required");
+  async onboard(input: StartOnboardingInput): Promise<StartOnboardingResult> {
+    if (!input.organizationName?.trim()) throw new StartError("START_ORGANIZATION_NAME_REQUIRED", "Укажите название организации.");
+    if (!input.adminEmail?.trim()) throw new StartError("START_ADMIN_EMAIL_REQUIRED", "Укажите почту руководителя.");
+    if (!input.adminFullName?.trim()) throw new StartError("START_ADMIN_NAME_REQUIRED", "Укажите ФИО руководителя.");
+    if (!input.adminPassword?.trim()) throw new StartError("START_ADMIN_PASSWORD_REQUIRED", "Укажите пароль руководителя.");
+    const registryError = await validateCompanyRequisitesAgainstOfficialRegistry(input);
+    if (registryError) throw new StartError("START_COMPANY_REGISTRY_MISMATCH", registryError);
     const auth = this.core.createOrganization({
       organizationName: input.organizationName,
       legalName: input.legalName,
@@ -85,7 +88,7 @@ export class StartStore {
       adminPassword: input.adminPassword,
       timezone: input.timezone
     });
-    const workspace = this.createWorkspace(auth.organization.id, input.planCode ?? "trial");
+    const workspace = this.createWorkspace(auth.organization.id);
     return { auth, workspace: clone(workspace) };
   }
 
@@ -135,7 +138,7 @@ export class StartStore {
     const workspace = this.ensureWorkspace(actor);
     this.assertLimit(actor, "savedAddresses", this.listSavedAddresses(actor).length + 1);
     const addressText = input.addressText?.trim();
-    if (!addressText) throw new StartError("START_ADDRESS_TEXT_REQUIRED", "addressText is required");
+    if (!addressText) throw new StartError("START_ADDRESS_TEXT_REQUIRED", "Укажите адрес.");
     const geocode = await this.routing.geocode(actor, addressText);
     const at = nowIso();
     const saved: StartSavedAddress = {
@@ -166,7 +169,7 @@ export class StartStore {
     let customer: Counterparty | undefined;
     const addresses = input.addresses ?? [];
     if (addresses.some((address) => !address.addressText?.trim())) {
-      throw new StartError("START_ADDRESS_TEXT_REQUIRED", "addressText is required");
+      throw new StartError("START_ADDRESS_TEXT_REQUIRED", "Укажите адрес.");
     }
     const addressesToSave = addresses.filter((address) => address.addressText?.trim()).length;
     if (addressesToSave > 0) {
@@ -218,8 +221,8 @@ export class StartStore {
     this.assertLimit(actor, "orders", orderIds.size + 1);
     const loadingAddress = input.loadingAddress?.trim();
     const unloadingAddress = input.unloadingAddress?.trim();
-    if (!loadingAddress) throw new StartError("START_LOADING_ADDRESS_REQUIRED", "loadingAddress is required");
-    if (!unloadingAddress) throw new StartError("START_UNLOADING_ADDRESS_REQUIRED", "unloadingAddress is required");
+    if (!loadingAddress) throw new StartError("START_LOADING_ADDRESS_REQUIRED", "Укажите адрес погрузки.");
+    if (!unloadingAddress) throw new StartError("START_UNLOADING_ADDRESS_REQUIRED", "Укажите адрес выгрузки.");
     if (input.saveAddresses) {
       this.assertLimit(actor, "savedAddresses", this.listSavedAddressesForOrg(actor.organization.id).length + 2);
       await this.saveAddress(actor, { label: cityFromAddress(loadingAddress) ?? "Загрузка", addressText: loadingAddress, usage: "loading" });
@@ -323,7 +326,7 @@ export class StartStore {
     const order = this.requireOrder(actor, orderId);
     const loadingCity = cityFromOrder(order, "loading");
     const unloadingCity = cityFromOrder(order, "unloading");
-    if (!unloadingCity) throw new StartError("START_RETURN_CITY_UNKNOWN", "Order unloading city is required for return-load recommendations");
+    if (!unloadingCity) throw new StartError("START_RETURN_CITY_UNKNOWN", "Для подбора обратной загрузки укажите город выгрузки.");
     const candidates = this.tms.listOrders(actor)
       .filter((candidate) => candidate.id !== orderId)
       .filter((candidate) => candidate.status === "draft" || candidate.status === "ready")
@@ -366,31 +369,27 @@ export class StartStore {
 
   getFeatureStatus(actor: Actor, feature: string) {
     const workspace = this.ensureWorkspace(actor);
-    const enabled = feature === "integrations"
-      ? workspace.limits.integrationsEnabled
-      : feature === "advanced_planning"
-        ? workspace.limits.advancedPlanningEnabled
-        : true;
     return {
       feature,
-      enabled,
+      enabled: true,
       planCode: workspace.planCode,
-      reason: enabled ? "Feature is available for this plan" : "Feature is disabled by the current tariff"
+      reason: "Функция доступна."
     };
   }
 
-  private createWorkspace(organizationId: string, planCode: StartPlanCode): StartWorkspace {
+  private createWorkspace(organizationId: string, planCode: StartPlanCode = "standard"): StartWorkspace {
     const existing = this.workspaces.get(organizationId);
     if (existing) return existing;
+    void planCode;
     const at = nowIso();
     const workspace: StartWorkspace = {
       id: createId("swk"),
       organizationId,
-      planCode,
+      planCode: "standard",
       trialStartedAt: at,
-      trialEndsAt: daysFromNow(14),
-      status: planCode === "trial" ? "trialing" : "active",
-      limits: planLimits(planCode),
+      trialEndsAt: "",
+      status: "active",
+      limits: planLimits("standard"),
       usage: {
         orders: 0,
         vehicles: 0,
@@ -411,7 +410,7 @@ export class StartStore {
   }
 
   private ensureWorkspace(actor: Actor) {
-    const workspace = this.workspaces.get(actor.organization.id) ?? this.createWorkspace(actor.organization.id, "trial");
+    const workspace = this.workspaces.get(actor.organization.id) ?? this.createWorkspace(actor.organization.id);
     this.refreshUsage(actor, workspace);
     return workspace;
   }
@@ -423,9 +422,10 @@ export class StartStore {
       documents: this.getDocumentIds(actor.organization.id).size,
       savedAddresses: this.listSavedAddressesForOrg(actor.organization.id).length
     };
-    if (workspace.status === "trialing" && Date.parse(workspace.trialEndsAt) < Date.now()) {
-      workspace.status = "expired";
-    }
+    workspace.planCode = "standard";
+    workspace.status = "active";
+    workspace.trialEndsAt = "";
+    workspace.limits = planLimits("standard");
     workspace.updatedAt = nowIso();
   }
 
@@ -434,16 +434,9 @@ export class StartStore {
   }
 
   private assertLimit(actor: Actor, limit: keyof Pick<StartPlanLimits, "orders" | "vehicles" | "documents" | "savedAddresses">, nextValue: number) {
-    const workspace = this.ensureWorkspace(actor);
-    const max = workspace.limits[limit];
-    if (nextValue > max) {
-      throw new StartError("START_TRIAL_LIMIT_EXCEEDED", `Trial limit exceeded for ${limit}`, 409, {
-        limit,
-        max,
-        current: nextValue - 1,
-        planCode: workspace.planCode
-      });
-    }
+    void actor;
+    void limit;
+    void nextValue;
   }
 
   private findOrCreateCustomer(actor: Actor, name: string) {
@@ -455,7 +448,7 @@ export class StartStore {
 
   private requireOrder(actor: Actor, orderId: string) {
     const order = this.tms.getOrder(actor, orderId);
-    if (!order) throw new StartError("START_ORDER_NOT_FOUND", "Order not found", 404);
+    if (!order) throw new StartError("START_ORDER_NOT_FOUND", "Заявка не найдена.", 404);
     return order;
   }
 
@@ -481,13 +474,15 @@ export class StartStore {
 }
 
 function planLimits(planCode: StartPlanCode): StartPlanLimits {
-  if (planCode === "growth") {
-    return { orders: 500, vehicles: 100, documents: 1000, savedAddresses: 300, integrationsEnabled: true, advancedPlanningEnabled: true };
-  }
-  if (planCode === "starter") {
-    return { orders: 50, vehicles: 10, documents: 100, savedAddresses: 50, integrationsEnabled: false, advancedPlanningEnabled: true };
-  }
-  return { orders: 3, vehicles: 2, documents: 5, savedAddresses: 10, integrationsEnabled: false, advancedPlanningEnabled: false };
+  void planCode;
+  return {
+    orders: Number.MAX_SAFE_INTEGER,
+    vehicles: Number.MAX_SAFE_INTEGER,
+    documents: Number.MAX_SAFE_INTEGER,
+    savedAddresses: Number.MAX_SAFE_INTEGER,
+    integrationsEnabled: true,
+    advancedPlanningEnabled: true
+  };
 }
 
 function cityFromOrder(order: OrderDetails, type: "loading" | "unloading") {

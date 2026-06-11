@@ -1,16 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 const outputDir = new URL("../apps/desktop/build/", import.meta.url);
+const brandIconUrl = new URL("../apps/web/public/brand-logo-mark.png", import.meta.url);
+const brandIconPath = fileURLToPath(brandIconUrl);
 
 await mkdir(outputDir, { recursive: true });
 
-const png512 = createPng(512);
+const png512 = await createIconPng(512);
 await writeFile(new URL("icon.png", outputDir), png512);
-await writeFile(new URL("icon.ico", outputDir), createIco([16, 32, 48, 64, 128, 256].map(createPng)));
+await writeFile(new URL("icon.ico", outputDir), createIco(await createIconPngSet([16, 32, 48, 64, 128, 256])));
 await writeMacIcns(outputDir);
 
 console.log(`desktop icons generated in ${new URL(".", outputDir).pathname}`);
@@ -38,7 +40,7 @@ async function writeMacIcns(baseDir) {
   ];
 
   for (const [fileName, size] of entries) {
-    await writeFile(new URL(fileName, iconsetUrl), createPng(size));
+    await writeFile(new URL(fileName, iconsetUrl), await createIconPng(size));
   }
 
   const result = spawnSync("iconutil", ["-c", "icns", iconsetPath, "-o", icnsPath], {
@@ -49,6 +51,31 @@ async function writeMacIcns(baseDir) {
   if (result.status !== 0) {
     throw new Error(`iconutil failed: ${result.stderr || result.stdout || "unknown error"}`);
   }
+}
+
+async function createIconPngSet(sizes) {
+  const images = [];
+  for (const size of sizes) {
+    images.push(await createIconPng(size));
+  }
+  return images;
+}
+
+async function createIconPng(size) {
+  const tempUrl = new URL(`icon-${size}.png.tmp`, outputDir);
+  const tempPath = fileURLToPath(tempUrl);
+  const result = spawnSync("sips", ["-s", "format", "png", "-z", String(size), String(size), brandIconPath, "--out", tempPath], {
+    encoding: "utf8"
+  });
+
+  if (result.status === 0) {
+    const buffer = await readFile(tempUrl);
+    await rm(tempUrl, { force: true });
+    return buffer;
+  }
+
+  await rm(tempUrl, { force: true });
+  return createPng(size);
 }
 
 function createPng(size) {

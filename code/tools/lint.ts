@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 
 const root = process.cwd();
 const ignored = new Set(["node_modules", ".git", "var", "dist", "coverage", ".liner31-crm-data"]);
-const checkedExtensions = [".ts", ".js", ".json", ".md", ".yml", ".yaml", ".sql", ".css", ".html"];
+const checkedExtensions = [".ts", ".js", ".mjs", ".cjs", ".json", ".md", ".yml", ".yaml", ".sql", ".css", ".html"];
 const requiredFiles = [
   "package.json",
   "docker-compose.yml",

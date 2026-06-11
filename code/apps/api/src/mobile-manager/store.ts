@@ -60,9 +60,9 @@ export class MobileManagerStore {
   login(input: MobileManagerLoginInput): MobileManagerLoginResult {
     const email = input.email?.trim();
     const password = input.password?.trim();
-    if (!email || !password) throw new MobileManagerError("AUTH_REQUIRED", "email and password are required", 400);
+    if (!email || !password) throw new MobileManagerError("AUTH_REQUIRED", "Укажите логин и пароль.", 400);
     const user = this.core.verifyUserCredentials(email, password);
-    if (!user) throw new MobileManagerError("AUTH_FAILED", "Invalid credentials", 401);
+    if (!user) throw new MobileManagerError("AUTH_FAILED", "Неверный логин или пароль.", 401);
     if (!canUseMobileBundle(user.roleCodes, "manager")) {
       throw new MobileManagerError("MOBILE_MANAGER_ROLE_REQUIRED", "Only manager roles can sign in to mobile manager app", 403);
     }
@@ -72,7 +72,7 @@ export class MobileManagerStore {
       deviceLabel: input.deviceLabel,
       mobileRoleBundle: "manager"
     });
-    if (!result) throw new MobileManagerError("AUTH_FAILED", "Invalid credentials", 401);
+    if (!result) throw new MobileManagerError("AUTH_FAILED", "Неверный логин или пароль.", 401);
     const actor = this.core.getActor(result.accessToken);
     if (!actor) throw new MobileManagerError("AUTH_FAILED", "Session was not created", 401);
     return {
